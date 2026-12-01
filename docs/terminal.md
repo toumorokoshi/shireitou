@@ -47,6 +47,11 @@ keys, port, jump hosts and host key checks all come from your
   link, and trailing punctuation (`.`, `,`, `)` without its `(`) is left
   out. A plain click still goes to the terminal (selection, or the
   program when it reads the mouse).
+- Selecting text under a program that reads the mouse (such as a TUI like
+  the Cursor agent): hold Shift while you click or drag. Shift keeps the
+  mouse for selecting text, so nothing reaches the program, and Cmd+C or
+  Ctrl+Shift+C copies the selection. A terminal the program has not put
+  in mouse mode needs no Shift.
 
 ## The command
 

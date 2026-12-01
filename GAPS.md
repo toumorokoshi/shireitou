@@ -154,7 +154,10 @@ AppImage and the release workflow (see
   passed as Latin-1 (non-ASCII values break), and starting a terminal
   waits one second (flutter_pty's `Sleep(1000)` before `CreateProcess`).
   Exit codes read 0 under `dart test` (the runner reaps children), so the
-  package tests do not check them. The web, iOS and Android only open an
+  package tests do not check them. Holding Shift keeps every mouse event
+  from the program (selection instead; `ShiftSelectsMouseHandler`), so a
+  program cannot receive Shift+click, and the Shift override is only
+  unit-tested, not tried in a live TUI session. The web, iOS and Android only open an
   `ssh://` link. Turning off the macOS sandbox rules out the Mac App
   Store.
 - **Settings from the sandboxed macOS builds:** they are copied once

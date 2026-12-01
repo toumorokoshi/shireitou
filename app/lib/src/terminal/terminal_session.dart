@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 import 'package:xterm/xterm.dart';
@@ -18,6 +19,24 @@ final _log = Logger('terminal');
 
 /// Lines of scrollback each terminal keeps.
 const terminalScrollback = 10000;
+
+/// The mouse handler of a terminal: xterm's default (clicks and drags go
+/// to a program that reads the mouse), except while [shiftHeld] is true.
+/// Then no mouse event reaches the program, so a click or drag selects
+/// text, as Shift does in most terminals.
+class ShiftSelectsMouseHandler implements TerminalMouseHandler {
+  /// Creates the handler; [shiftHeld] says whether Shift is down.
+  const ShiftSelectsMouseHandler(this.shiftHeld);
+
+  /// Whether Shift is held.
+  final bool Function() shiftHeld;
+
+  @override
+  String? call(TerminalMouseEvent event) =>
+      shiftHeld() ? null : defaultMouseHandler(event);
+}
+
+bool _shiftHeld() => HardwareKeyboard.instance.isShiftPressed;
 
 /// One terminal: `ssh` to [host] (in [directory] when given) in a pty,
 /// shown by an xterm [terminal]. [start] runs it again after it exits;
@@ -49,7 +68,10 @@ class TerminalSession extends ChangeNotifier {
   final Map<String, String> environment;
 
   /// The terminal emulator holding the screen and scrollback.
-  final terminal = Terminal(maxLines: terminalScrollback);
+  final terminal = Terminal(
+    maxLines: terminalScrollback,
+    mouseHandler: const ShiftSelectsMouseHandler(_shiftHeld),
+  );
 
   /// The tab's label.
   String get label => terminalLabel(host, directory: directory);

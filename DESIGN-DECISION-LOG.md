@@ -1,3 +1,21 @@
+## 2026-12-01: Shift selects text in the terminal under mouse reporting
+
+Programs run in the terminal panel (such as the Cursor agent TUI) turn on
+mouse reporting, so clicks and drags went to the program and text could
+not be selected or copied. xterm.dart 4.0.0 has no Shift override, unlike
+most terminals.
+
+- **`ShiftSelectsMouseHandler` (`app/lib/src/terminal/terminal_session.dart`):**
+  the `mouseHandler` of each terminal. While Shift is held it returns no
+  mouse report, so xterm's own selection handles the click and drag. Without
+  Shift it defers to xterm's `defaultMouseHandler`, so programs still get
+  mouse events as before.
+- **Shift is read from `HardwareKeyboard`** when the event arrives, so
+  the handler needs no state of its own and the test injects the Shift
+  state through a closure (`app/test/terminal_mouse_test.dart`).
+- **Trade-off:** a program cannot receive Shift+click while the override
+  is in place. Recorded in GAPS.md.
+
 ## 2026-11-24: Forward vertical pointer scroll past horizontal timeline blocks
 
 Diagonal trackpad or Magic Mouse scroll events (`dx != 0` and
