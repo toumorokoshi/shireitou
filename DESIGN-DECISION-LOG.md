@@ -1,3 +1,28 @@
+## 2026-12-03: Timeline scroll performance optimizations
+
+Scrolling the conversation timeline triggered full `_TimelineState`
+rebuilds on turn-marker and jump-button changes, re-parsed unchanged
+Markdown blocks, re-ran `re_highlight` synchronously, and repainted
+without row boundaries.
+
+- **Decoupled scroll-driven UI state (`app/lib/src/session_detail/session_detail_view.dart`):**
+  replaced `_awayFromLatest` and `_currentTurn` `setState` fields with
+  `ValueNotifier`s wrapped in `ValueListenableBuilder` around
+  `JumpToLatestButton` and `TurnRail`, so scrolling no longer rebuilds
+  `SuperListView.builder` or timeline rows.
+- **Row `RepaintBoundary` and `cacheExtent` (`session_detail_view.dart`):**
+  wrapped each `SuperListView.builder` item in a `RepaintBoundary` and
+  set `cacheExtent: 800`.
+- **Syntax highlight LRU cache (`app/lib/src/session_detail/code_highlight.dart`):**
+  added a 256-entry LRU cache on `highlightCode` keyed by
+  `(code, language, base, identical theme)` for snippets up to 50 KB.
+- **Stable Markdown inputs and conditional inline code paint
+  (`app/lib/src/session_detail/timeline_parts.dart`):** cached
+  `markdownStyle` per `ThemeData` via `Expando`, reused `_markdownBuilders`
+  and `_inlineSyntaxes` lists so `MarkdownBody` does not re-parse on
+  unrelated rebuilds, and skipped `InlineCodeBackground` when the
+  markdown has no backticks.
+
 ## 2026-12-01: Shift selects text in the terminal under mouse reporting
 
 Programs run in the terminal panel (such as the Cursor agent TUI) turn on

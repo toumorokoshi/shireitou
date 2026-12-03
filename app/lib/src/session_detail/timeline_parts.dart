@@ -8,6 +8,7 @@ import 'package:ahp_client/ahp_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:markdown/markdown.dart' as md;
 
 import '../auth/sign_in_dialog.dart';
 import '../files/file_link_syntax.dart';
@@ -413,16 +414,19 @@ String? formatTurnTimestamp(
   return '$date · $time';
 }
 
+final _markdownStyles = Expando<MarkdownStyleSheet>();
+
 /// The style of agent replies (AV-095): body text with a comfortable line
 /// height, compact headings, inline code on a tinted background, and
 /// tables with bordered, padded cells and a bold, start-aligned header
 /// row, drawn with the scheme's outline (the hairline is too faint for
 /// cell borders in the reference).
 MarkdownStyleSheet markdownStyle(ThemeData theme, AppColors colors) {
+  if (_markdownStyles[theme] case final cached?) return cached;
   final scheme = theme.colorScheme;
   final text = theme.textTheme;
   final body = text.bodyMedium?.copyWith(height: 1.6);
-  return MarkdownStyleSheet.fromTheme(theme).copyWith(
+  final style = MarkdownStyleSheet.fromTheme(theme).copyWith(
     p: body,
     listBullet: body,
     tableBody: body,
@@ -443,6 +447,8 @@ MarkdownStyleSheet markdownStyle(ThemeData theme, AppColors colors) {
     tableCellsPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
     tableColumnWidth: const IntrinsicColumnWidth(),
   );
+  _markdownStyles[theme] = style;
+  return style;
 }
 
 /// The UTF-16 ranges in [root] whose effective style uses `'monospace'`,
@@ -552,6 +558,44 @@ class _RenderInlineCodeBackground extends RenderProxyBox {
   }
 }
 
+final _markdownBuilders = <String, MarkdownElementBuilder>{
+  'pre': _codeBlocks,
+  mathTag: _math,
+};
+
+final List<md.InlineSyntax> _mathAndFileInlineSyntaxes = [
+  ...mathInlineSyntaxes,
+  ...fileLinkSyntaxes,
+];
+
+final _skillInlineSyntaxesCache =
+    <({Object skills, bool files}), List<md.InlineSyntax>>{};
+
+List<md.InlineSyntax> _inlineSyntaxes(
+  Map<String, SkillTarget> skills,
+  bool hasOpenFile,
+) {
+  if (skills.isEmpty) {
+    return hasOpenFile ? _mathAndFileInlineSyntaxes : mathInlineSyntaxes;
+  }
+  final key = (skills: skills, files: hasOpenFile);
+  final cached = _skillInlineSyntaxesCache.remove(key);
+  if (cached != null) {
+    _skillInlineSyntaxesCache[key] = cached;
+    return cached;
+  }
+  final syntaxes = [
+    ...mathInlineSyntaxes,
+    ...skillLinkSyntaxes(skills),
+    if (hasOpenFile) ...fileLinkSyntaxes,
+  ];
+  _skillInlineSyntaxesCache[key] = syntaxes;
+  if (_skillInlineSyntaxesCache.length > 32) {
+    _skillInlineSyntaxesCache.remove(_skillInlineSyntaxesCache.keys.first);
+  }
+  return syntaxes;
+}
+
 /// Assistant markdown (AV-061, AV-095): full width with no bubble. Links
 /// open in the browser; right-clicking one shows it in [showLinkDialog]
 /// (AV-075). Below a [FileLinkScope], file paths (links to files, code
@@ -569,6 +613,16 @@ class MarkdownText extends StatelessWidget {
     final theme = Theme.of(context);
     final openFile = FileLinkScope.maybeOf(context);
     final skills = SkillLinkScope.maybeOf(context);
+    final body = MarkdownBody(
+      data: data,
+      styleSheet: markdownStyle(theme, AppColors.of(context)),
+      builders: _markdownBuilders,
+      blockSyntaxes: mathBlockSyntaxes,
+      inlineSyntaxes: _inlineSyntaxes(skills, openFile != null),
+      onTapLink: (_, href, _) {
+        if (href != null) followLink(href, openFile: openFile);
+      },
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: LinkSecondaryTap(
@@ -577,23 +631,12 @@ class MarkdownText extends StatelessWidget {
             unawaited(showLinkDialog(context, href));
           }
         },
-        child: InlineCodeBackground(
-          color: theme.colorScheme.surfaceContainerHighest,
-          child: MarkdownBody(
-            data: data,
-            styleSheet: markdownStyle(theme, AppColors.of(context)),
-            builders: {'pre': _codeBlocks, mathTag: _math},
-            blockSyntaxes: mathBlockSyntaxes,
-            inlineSyntaxes: [
-              ...mathInlineSyntaxes,
-              if (skills.isNotEmpty) ...skillLinkSyntaxes(skills),
-              if (openFile != null) ...fileLinkSyntaxes,
-            ],
-            onTapLink: (_, href, _) {
-              if (href != null) followLink(href, openFile: openFile);
-            },
-          ),
-        ),
+        child: data.contains('`')
+            ? InlineCodeBackground(
+                color: theme.colorScheme.surfaceContainerHighest,
+                child: body,
+              )
+            : body,
       ),
     );
   }

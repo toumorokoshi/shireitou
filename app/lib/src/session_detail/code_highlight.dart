@@ -94,6 +94,30 @@ String? languageForPath(String path) {
   return canHighlight(language) ? language : null;
 }
 
+final _highlightCache = <_HighlightKey, TextSpan>{};
+
+class _HighlightKey {
+  const _HighlightKey(this.code, this.language, this.base, this.theme);
+
+  final String code;
+  final String language;
+  final TextStyle base;
+  final Map<String, TextStyle> theme;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _HighlightKey &&
+          language == other.language &&
+          code == other.code &&
+          base == other.base &&
+          identical(theme, other.theme);
+
+  @override
+  int get hashCode =>
+      Object.hash(code, language, base, identityHashCode(theme));
+}
+
 /// [code] as styled spans for [language] in the highlight [theme] (the
 /// colour theme's `AppColors.syntax`), or plain text in [base] when the
 /// language is unknown.
@@ -104,7 +128,25 @@ TextSpan highlightCode(
   required Map<String, TextStyle> theme,
 }) {
   if (!canHighlight(language)) return TextSpan(text: code, style: base);
-  final result = _highlighter.highlight(code: code, language: language!);
+  final lang = language!;
+  if (code.length <= 50000) {
+    final key = _HighlightKey(code, lang, base, theme);
+    final cached = _highlightCache.remove(key);
+    if (cached != null) {
+      _highlightCache[key] = cached;
+      return cached;
+    }
+    final result = _highlighter.highlight(code: code, language: lang);
+    final renderer = TextSpanRenderer(base, theme);
+    result.render(renderer);
+    final span = renderer.span ?? TextSpan(text: code, style: base);
+    _highlightCache[key] = span;
+    if (_highlightCache.length > 256) {
+      _highlightCache.remove(_highlightCache.keys.first);
+    }
+    return span;
+  }
+  final result = _highlighter.highlight(code: code, language: lang);
   final renderer = TextSpanRenderer(base, theme);
   result.render(renderer);
   return renderer.span ?? TextSpan(text: code, style: base);

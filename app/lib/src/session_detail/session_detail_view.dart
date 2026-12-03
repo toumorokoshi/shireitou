@@ -1564,14 +1564,14 @@ class _TimelineState extends ConsumerState<_Timeline> {
   /// Knows every row's (measured or estimated) extent, so the list can
   /// jump to rows that were never built (AV-074).
   final _list = ListController();
-  bool _awayFromLatest = false;
+  final _awayFromLatest = ValueNotifier<bool>(false);
 
   /// The keys of the [StepsItem]s the user expanded (AV-095), kept here
   /// because the list disposes rows scrolled out of view.
   final _expandedSteps = <String>{};
 
   /// The index of the turn in view (AV-074).
-  int? _currentTurn;
+  final _currentTurn = ValueNotifier<int?>(null);
   bool _loadingAll = false;
   StreamSubscription<AppCommand>? _commands;
 
@@ -1579,8 +1579,7 @@ class _TimelineState extends ConsumerState<_Timeline> {
   void initState() {
     super.initState();
     _scroll.addListener(() {
-      final away = _scroll.offset > 200;
-      if (away != _awayFromLatest) setState(() => _awayFromLatest = away);
+      _awayFromLatest.value = _scroll.offset > 200;
       _loadOlderNearTop();
     });
     // The visible rows are known after layout, when the list notifies.
@@ -1593,6 +1592,8 @@ class _TimelineState extends ConsumerState<_Timeline> {
     unawaited(_commands?.cancel());
     _scroll.dispose();
     _list.dispose();
+    _awayFromLatest.dispose();
+    _currentTurn.dispose();
     super.dispose();
   }
 
@@ -1623,11 +1624,8 @@ class _TimelineState extends ConsumerState<_Timeline> {
 
   void _updateCurrentTurn() {
     final top = _topRow;
-    if (top == null) return;
-    final current = currentTurn(turnMarkers(widget.chat, _rows), top);
-    if (current != _currentTurn && mounted) {
-      setState(() => _currentTurn = current);
-    }
+    if (top == null || !mounted) return;
+    _currentTurn.value = currentTurn(turnMarkers(widget.chat, _rows), top);
   }
 
   void _onCommand(AppCommand command) {
@@ -1721,6 +1719,7 @@ class _TimelineState extends ConsumerState<_Timeline> {
               controller: _scroll,
               listController: _list,
               reverse: true,
+              cacheExtent: 800,
               padding: const EdgeInsets.symmetric(
                 horizontal: timelineSidePadding,
                 vertical: 8,
@@ -1733,33 +1732,35 @@ class _TimelineState extends ConsumerState<_Timeline> {
               },
               itemBuilder: (context, index) {
                 final item = rows[rows.length - 1 - index];
-                return Align(
+                return RepaintBoundary(
                   key: ValueKey(item.key),
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      maxWidth: timelineMaxWidth,
-                    ),
-                    // Rows take the column's full width, as they did the
-                    // list's, so notes and bubbles keep their alignment.
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: LineSelection(
-                        child: buildTimelineItem(
-                          item,
-                          widget.onAction,
-                          onSignIn: widget.onSignIn,
-                          onOpenChat: widget.onOpenChat,
-                          onLoadOlder: widget.onLoadOlder,
-                          editableTurn: editableTurn,
-                          onEditMessage: widget.onEditMessage,
-                          onFork: widget.onFork,
-                          onForkAndDetach: widget.onForkAndDetach,
-                          expandedSteps: _expandedSteps,
-                          onToggleSteps: (key) => setState(
-                            () => _expandedSteps.contains(key)
-                                ? _expandedSteps.remove(key)
-                                : _expandedSteps.add(key),
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: timelineMaxWidth,
+                      ),
+                      // Rows take the column's full width, as they did the
+                      // list's, so notes and bubbles keep their alignment.
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: LineSelection(
+                          child: buildTimelineItem(
+                            item,
+                            widget.onAction,
+                            onSignIn: widget.onSignIn,
+                            onOpenChat: widget.onOpenChat,
+                            onLoadOlder: widget.onLoadOlder,
+                            editableTurn: editableTurn,
+                            onEditMessage: widget.onEditMessage,
+                            onFork: widget.onFork,
+                            onForkAndDetach: widget.onForkAndDetach,
+                            expandedSteps: _expandedSteps,
+                            onToggleSteps: (key) => setState(
+                              () => _expandedSteps.contains(key)
+                                  ? _expandedSteps.remove(key)
+                                  : _expandedSteps.add(key),
+                            ),
                           ),
                         ),
                       ),
@@ -1769,26 +1770,30 @@ class _TimelineState extends ConsumerState<_Timeline> {
               },
             ),
           ),
-          if (_awayFromLatest)
-            Positioned(
-              right: timelineEndInset(constraints.maxWidth),
-              bottom: 16,
-              child: JumpToLatestButton(
-                onPressed: () => _scroll.animateTo(
-                  0,
-                  duration: MediaQuery.disableAnimationsOf(context)
-                      ? const Duration(milliseconds: 1)
-                      : const Duration(milliseconds: 250),
-                  curve: Curves.easeOut,
-                ),
+          ValueListenableBuilder<bool>(
+            valueListenable: _awayFromLatest,
+            builder: (context, away, child) => away
+                ? Positioned(
+                    right: timelineEndInset(constraints.maxWidth),
+                    bottom: 16,
+                    child: child!,
+                  )
+                : const SizedBox.shrink(),
+            child: JumpToLatestButton(
+              onPressed: () => _scroll.animateTo(
+                0,
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? const Duration(milliseconds: 1)
+                    : const Duration(milliseconds: 250),
+                curve: Curves.easeOut,
               ),
             ),
+          ),
         ],
       ),
     );
     // One turn needs no rail.
     if (markers.length < 2 && widget.chat.turnsNextCursor == null) return list;
-    final current = _currentTurn;
     final compact =
         layoutTierFor(MediaQuery.sizeOf(context).width) == LayoutTier.compact;
     // The rail floats over the list's left padding, so the list keeps the
@@ -1800,17 +1805,20 @@ class _TimelineState extends ConsumerState<_Timeline> {
           top: 0,
           bottom: 0,
           left: 0,
-          child: TurnRail(
-            markers: markers,
-            current: current != null && current < markers.length
-                ? current
-                : null,
-            onSelect: (index) => _jumpTo(markers[index]),
-            onLoadAll: widget.chat.turnsNextCursor == null
-                ? null
-                : () => unawaited(_loadAllTurns()),
-            loadingAll: _loadingAll,
-            compact: compact,
+          child: ValueListenableBuilder<int?>(
+            valueListenable: _currentTurn,
+            builder: (context, current, _) => TurnRail(
+              markers: markers,
+              current: current != null && current < markers.length
+                  ? current
+                  : null,
+              onSelect: (index) => _jumpTo(markers[index]),
+              onLoadAll: widget.chat.turnsNextCursor == null
+                  ? null
+                  : () => unawaited(_loadAllTurns()),
+              loadingAll: _loadingAll,
+              compact: compact,
+            ),
           ),
         ),
       ],
