@@ -4,6 +4,9 @@ library;
 
 import 'package:ahp_client/ahp_client.dart';
 
+import 'offline_outbox.dart';
+import 'session_detail/client_queued_messages.dart';
+
 /// A short description of a dispatched action, from its `type`.
 String describeActionType(JsonMap action) => switch (action['type']) {
   'chat/turnStarted' => 'Your message',
@@ -20,8 +23,15 @@ String describeActionType(JsonMap action) => switch (action['type']) {
   _ => 'That action',
 };
 
+/// Whether [failure] will be re-queued automatically by the client queue or
+/// offline outbox rather than lost.
+bool isAutoRetriedFailure(ActionFailure failure) =>
+    failure.kind == ActionFailureKind.connectionLost &&
+    (recoverableClientMessage(failure) != null ||
+        isRetryableOutboxAction(failure.action));
+
 /// The snackbar text for an undone action.
-String describeActionFailure(ActionFailure failure) {
+String describeActionFailure(ActionFailure failure, {bool willRetry = false}) {
   final what = describeActionType(failure.action);
   return switch (failure.kind) {
     ActionFailureKind.rejected =>
@@ -31,8 +41,11 @@ String describeActionFailure(ActionFailure failure) {
       'The host did not confirm that in time. $what was undone; '
           'try again.',
     ActionFailureKind.connectionLost =>
-      'The connection dropped before the host confirmed that. $what may '
-          'not have gone through; check and try again.',
+      willRetry
+          ? 'The connection dropped before the host confirmed that. $what '
+                'was queued to retry automatically.'
+          : 'The connection dropped before the host confirmed that. $what may '
+                'not have gone through; check and try again.',
   };
 }
 

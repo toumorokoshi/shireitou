@@ -580,11 +580,17 @@ AppImage and the release workflow (see
   (`chat/backgroundWorkSet`, `chat/canvasesChanged`), which the client
   drops under 0.9.0. No real host that speaks only
   0.9.0 was tested: pi was made to negotiate 0.9.0 by offering only that.
-- **Write-ahead and liveness tuning:** the pending-action timeout (30 s),
-  ping interval (15 s) and ping timeout (10 s) are fixed defaults, not
-  user settings, and were not tuned on slow or mobile networks. A long
-  `chat/turnStarted` round trip on a slow link could be rolled back and
-  then reapplied by its late echo.
+- **Write-ahead and liveness tuning:** `AhpClient` scales its ping
+  timeout (10 s base up to 45 s), pending-action timeout (30 s base up to
+  90 s), and handshake timeout (30 s base up to 60 s) from smoothed RTT,
+  ignores ping timeouts while inbound traffic is arriving, and requires
+  two consecutive silent misses before dropping the socket. These bounds
+  are defaults, not user settings. On the server side, enabling RFC 7692
+  `perMessageDeflate` in the sibling `pi-agent-host-protocol` repo (so
+  the client's compression request takes effect on the wire) and any
+  protocol-level Tier 3 extensions (such as incremental `listSessions`
+  deltas on reconnect or resumable snapshot transfers) remain separate
+  host/protocol work.
 - **Desktop apps (macOS, Linux, Windows):** all three build, pass the
   desktop smoke test and the fake host app flows, and are packaged in CI
   (see [docs/desktop.md](docs/desktop.md)). Remaining:
@@ -653,10 +659,12 @@ AppImage and the release workflow (see
     and the foreground check are covered by client and widget tests with
     an in-memory host, not driven against the fake host app or pi (for
     example, starting the app before the host).
-  - Reconnects react to the timeout, the liveness ping and the app
-    returning to the foreground, not to network changes (no
-    connectivity plugin); a desktop app that stays in the foreground
-    while Wi-Fi comes back waits for its backoff (at most 30 s).
+  - Reconnects react to the timeout, the liveness ping, returning to the
+    foreground, and OS network-interface changes (`PollingNetworkChangeMonitor`
+    on native platforms while reconnecting, `window` `online` on web);
+    interface polling checks every 3 s while reconnecting rather than
+    subscribing to OS-specific push APIs (`NWPathMonitor` / netlink), so a
+    link restoration takes up to ~3 s to wake a capped backoff.
   - A host that comes back on another port or with a new token (pi
     prints a new `tkn` unless one is configured) cannot be reconnected
     automatically; the client retries every 30 s, showing the refusal,
@@ -919,10 +927,13 @@ AppImage and the release workflow (see
 
 ## Session cache
 
-- `SessionCache` (`app/lib/src/session_cache.dart`) is in-memory per
-  host connection (capacity 64); it is not persisted to disk across app
-  restarts, and pre-warming on connection fetches only each pinned
-  session's default chat (secondary chats are cached once opened).
+- `SessionCache` (`app/lib/src/session_cache.dart`) is backed on native
+  platforms by `FileSessionDiskCache` (`app/lib/src/disk_session_cache.dart`,
+  capacity 64); on web, `SessionDiskCache` is a no-op stub (in-memory
+  only). Background pre-warming is capped to the 10 most recently
+  modified non-archived pinned sessions per host, paused on high-latency
+  links (≥ 500 ms RTT), and fetches only each session's default chat
+  (secondary chats are cached once opened).
 
 ## Moving a session's working directory (AV-146)
 

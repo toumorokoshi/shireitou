@@ -1,6 +1,9 @@
 /// WebSocket transport for the web (browser `WebSocket`).
 library;
 
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'protocol.dart';
@@ -15,6 +18,9 @@ WebSocketChannel openWebSocket(Uri uri, Map<String, String> headers) {
   assert(headers.isEmpty, 'browsers cannot send WebSocket headers');
   return WebSocketChannel.connect(uri);
 }
+
+/// Decodes an incoming JSON-RPC text frame synchronously on the web.
+FutureOr<Object?> decodeJsonFrame(String frame) => jsonDecode(frame);
 
 /// Whether sockets are browser `WebSocket`s.
 const isWebTransport = true;

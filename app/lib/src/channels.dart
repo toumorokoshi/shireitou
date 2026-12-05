@@ -84,7 +84,18 @@ class _ChannelSubscriberState extends ConsumerState<ChannelSubscriber> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.builder(context, _failed);
+  Widget build(BuildContext context) {
+    ref.listen(hostConnectionProvider(context.host).select((s) => s.status), (
+      previous,
+      next,
+    ) {
+      if (next == ConnectionStatus.connected && _failed) {
+        setState(() => _failed = false);
+        _subscribe(widget.channel, widget.kind);
+      }
+    });
+    return widget.builder(context, _failed);
+  }
 }
 
 /// A `ContentRef` URI on a host.

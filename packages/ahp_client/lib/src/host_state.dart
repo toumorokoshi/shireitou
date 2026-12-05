@@ -68,6 +68,10 @@ abstract class HostState with _$HostState {
     /// Last error, for display.
     String? error,
 
+    /// Smoothed round-trip time of recent liveness pings, in milliseconds;
+    /// null until a ping succeeds or when disconnected.
+    int? latencyMs,
+
     /// Subscribed session channels, keyed by the URI they were subscribed
     /// with (AHP-024).
     @Default(<String, ChannelMirror<SessionState>>{})

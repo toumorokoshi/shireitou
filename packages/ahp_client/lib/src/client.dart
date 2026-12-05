@@ -3,6 +3,8 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:json_rpc_2/json_rpc_2.dart';
 import 'package:logging/logging.dart';
@@ -15,6 +17,7 @@ import 'background_work.dart';
 import 'host_state.dart';
 import 'channel_mirror.dart';
 import 'connection_problems.dart';
+import 'link_health.dart';
 import 'protocol.dart';
 import 'protocol_version.dart';
 import 'session_catalogue.dart';
@@ -101,8 +104,9 @@ class AhpClient {
     this.connector = connectWebSocket,
     this.pingInterval = const Duration(seconds: 15),
     this.pingTimeout = const Duration(seconds: 10),
+    this.pingMaxMisses = 2,
     this.pendingActionTimeout = const Duration(seconds: 30),
-    this.handshakeTimeout = const Duration(seconds: 20),
+    this.handshakeTimeout = const Duration(seconds: 30),
     this.protocolVersions = offeredProtocolVersions,
   }) : clientId = clientId ?? const Uuid().v4();
 
@@ -132,18 +136,24 @@ class AhpClient {
   /// [Duration.zero] disables liveness pings.
   final Duration pingInterval;
 
-  /// How long a liveness `ping` may take before the socket is treated as
-  /// dead and the client reconnects (AHP-004).
+  /// Base time a liveness `ping` may take before counting as missed (AHP-004).
+  /// Scaled up automatically on high-RTT links (`effectivePingTimeout`).
   final Duration pingTimeout;
 
-  /// How long a dispatched action may stay unechoed before it is rolled
+  /// How many consecutive liveness `ping` timeouts with no inbound traffic
+  /// must occur before the socket is treated as dead and reconnected.
+  final int pingMaxMisses;
+
+  /// Base time a dispatched action may stay unechoed before it is rolled
   /// back and reported as [ActionFailureKind.timedOut] (AHP-022).
-  /// [Duration.zero] disables the timeout.
+  /// Scaled up automatically on high-RTT links
+  /// (`effectivePendingActionTimeout`). [Duration.zero] disables the timeout.
   final Duration pendingActionTimeout;
 
-  /// How long opening the socket and each handshake request
+  /// Base time opening the socket and each handshake request
   /// (`initialize`, `reconnect`, `listSessions`) may take before the
   /// attempt is abandoned and, when reconnecting, tried again (AHP-004).
+  /// Scaled up automatically on high-RTT links (`effectiveHandshakeTimeout`).
   /// Without it a socket that never answers (after the device slept, or
   /// behind a proxy that swallowed the host) stalls reconnecting forever.
   /// [Duration.zero] disables the timeout.
@@ -156,8 +166,12 @@ class AhpClient {
   final _pendingTimers = <Timer>{};
   final _loadingTurns = <String, Future<bool>>{};
   final _subscribing = <String, Future<Snapshot?>>{};
+  final _random = math.Random();
   Timer? _pingTimer;
   bool _pingInFlight = false;
+  int _missedPings = 0;
+  DateTime? _lastInboundAt;
+  Duration? _smoothedRtt;
   HostState _state = const HostState();
   SubscriptionCounts _subscriptions = const {rootChannel: 1};
 
@@ -275,7 +289,11 @@ class AhpClient {
     }
     _pendingTimers.clear();
     await _closePeer();
-    _set(_state.copyWith(status: ConnectionStatus.disconnected));
+    _smoothedRtt = null;
+    _lastInboundAt = null;
+    _set(
+      _state.copyWith(status: ConnectionStatus.disconnected, latencyMs: null),
+    );
   }
 
   /// Subscribes to [channel], sending `subscribe` only for the first
@@ -428,8 +446,12 @@ class AhpClient {
 
   void _expireLater(String channel, int clientSeq) {
     if (pendingActionTimeout <= Duration.zero) return;
+    final timeout = effectivePendingActionTimeout(
+      base: pendingActionTimeout,
+      smoothedRtt: _smoothedRtt,
+    );
     late final Timer timer;
-    timer = Timer(pendingActionTimeout, () {
+    timer = Timer(timeout, () {
       _pendingTimers.remove(timer);
       final (:state, :failure) = expirePendingAction(
         _state,
@@ -794,7 +816,12 @@ class AhpClient {
       unawaited(channel.sink.close());
       throw StateError('connection closed while opening');
     }
-    final peer = Peer(channel);
+    _lastInboundAt = null;
+    final decoded = _decodeChannel(
+      channel,
+      onInbound: () => _lastInboundAt = DateTime.now(),
+    );
+    final peer = Peer.withoutJson(decoded);
     peer
       ..registerMethod('ping', (Parameters _) => null)
       ..registerMethod('action', (Parameters params) {
@@ -913,7 +940,12 @@ class AhpClient {
     bool current() => !_closed && generation == _generation;
     for (var attempt = 0; current(); attempt++) {
       if (!immediate || attempt > 0) {
-        await _wait(reconnectDelay(immediate ? attempt - 1 : attempt));
+        await _wait(
+          jitteredReconnectDelay(
+            immediate ? attempt - 1 : attempt,
+            randomFactor: _random.nextDouble(),
+          ),
+        );
       }
       if (!current()) break;
       try {
@@ -996,19 +1028,23 @@ class AhpClient {
     if (backoff != null && !backoff.isCompleted) backoff.complete();
   }
 
-  /// [request] with [handshakeTimeout]; a timeout throws a
+  /// [request] with adaptive [handshakeTimeout]; a timeout throws a
   /// [ConnectionProblem] naming [what] the host did not answer.
-  Future<T> _timed<T>(Future<T> request, String what) =>
-      handshakeTimeout <= Duration.zero
-      ? request
-      : request.timeout(
-          handshakeTimeout,
-          onTimeout: () => throw ConnectionProblem(
-            'The host did not finish $what within '
-            '${handshakeTimeout.inSeconds} s.',
-            TimeoutException(what, handshakeTimeout),
-          ),
-        );
+  Future<T> _timed<T>(Future<T> request, String what) {
+    if (handshakeTimeout <= Duration.zero) return request;
+    final timeout = effectiveHandshakeTimeout(
+      base: handshakeTimeout,
+      smoothedRtt: _smoothedRtt,
+    );
+    return request.timeout(
+      timeout,
+      onTimeout: () => throw ConnectionProblem(
+        'The host did not finish $what within '
+        '${timeout.inSeconds} s.',
+        TimeoutException(what, timeout),
+      ),
+    );
+  }
 
   /// Rolls back every pending action and reports each one as
   /// [ActionFailureKind.connectionLost].
@@ -1040,23 +1076,64 @@ class AhpClient {
     _pingTimer?.cancel();
     _pingTimer = null;
     _pingInFlight = false;
+    _missedPings = 0;
   }
 
   Future<void> _checkLiveness(Peer peer) async {
     if (_pingInFlight || !identical(_peer, peer)) return;
     _pingInFlight = true;
+    final sentAt = DateTime.now();
+    final timeout = effectivePingTimeout(
+      base: pingTimeout,
+      smoothedRtt: _smoothedRtt,
+    );
     try {
-      await peer
-          .sendRequest('ping', {'channel': rootChannel})
-          .timeout(pingTimeout);
-    } on Object catch (error) {
-      if (isLivenessFailure(error) && identical(_peer, peer)) {
-        _log.warning('ping failed ($error); reconnecting');
-        _onDisconnect();
-        unawaited(peer.close());
+      await peer.sendRequest('ping', {'channel': rootChannel}).timeout(timeout);
+      if (identical(_peer, peer)) _recordPingSuccess(sentAt);
+    } on TimeoutException catch (error) {
+      if (!identical(_peer, peer)) return;
+      if (isInboundFresh(lastInbound: _lastInboundAt, since: sentAt)) {
+        _missedPings = 0;
+        _log.fine(
+          'ping timed out after ${timeout.inMilliseconds} ms but inbound '
+          'traffic arrived; keeping socket',
+        );
+        return;
       }
+      _missedPings++;
+      final limit = pingMaxMisses < 1 ? 1 : pingMaxMisses;
+      if (_missedPings < limit) {
+        _log.fine(
+          'ping timed out ($_missedPings/$limit); waiting for next check',
+        );
+        return;
+      }
+      _log.warning(
+        'ping failed ($error) after $_missedPings misses; reconnecting',
+      );
+      _onDisconnect();
+      unawaited(peer.close());
+    } on Object catch (error) {
+      if (!identical(_peer, peer)) return;
+      if (!isLivenessFailure(error)) {
+        _recordPingSuccess(sentAt);
+        return;
+      }
+      _log.warning('ping failed ($error); reconnecting');
+      _onDisconnect();
+      unawaited(peer.close());
     } finally {
       if (identical(_peer, peer)) _pingInFlight = false;
+    }
+  }
+
+  void _recordPingSuccess(DateTime sentAt) {
+    _missedPings = 0;
+    final sample = DateTime.now().difference(sentAt);
+    _smoothedRtt = updateSmoothedRtt(_smoothedRtt, sample);
+    final nextMs = _smoothedRtt!.inMilliseconds;
+    if (shouldPublishLatencyMs(_state.latencyMs, nextMs)) {
+      _set(_state.copyWith(latencyMs: nextMs));
     }
   }
 
@@ -1080,4 +1157,54 @@ class AhpClient {
     ),
     _ => error.toString(),
   };
+}
+
+/// Adapts a text [StreamChannel] to decoded JSON objects for
+/// [Peer.withoutJson], calling [onInbound] as soon as each frame arrives and
+/// decoding large frames off the main isolate on native platforms.
+StreamChannel<Object?> _decodeChannel(
+  StreamChannel<String> raw, {
+  required void Function() onInbound,
+}) {
+  final incoming = raw.stream.asyncExpand<Object?>((frame) async* {
+    onInbound();
+    try {
+      yield await transport.decodeJsonFrame(frame);
+    } on FormatException catch (error) {
+      raw.sink.add(
+        jsonEncode({
+          'jsonrpc': '2.0',
+          'error': {
+            'code': -32700,
+            'message': 'Invalid JSON: ${error.message}',
+          },
+          'id': null,
+        }),
+      );
+    }
+  });
+  return StreamChannel<Object?>(incoming, _JsonEncodingSink(raw.sink));
+}
+
+class _JsonEncodingSink implements StreamSink<Object?> {
+  _JsonEncodingSink(this._inner);
+
+  final StreamSink<String> _inner;
+
+  @override
+  void add(Object? event) => _inner.add(jsonEncode(event));
+
+  @override
+  void addError(Object error, [StackTrace? stackTrace]) =>
+      _inner.addError(error, stackTrace);
+
+  @override
+  Future<dynamic> addStream(Stream<Object?> stream) =>
+      _inner.addStream(stream.map(jsonEncode));
+
+  @override
+  Future<dynamic> close() => _inner.close();
+
+  @override
+  Future<dynamic> get done => _inner.done;
 }

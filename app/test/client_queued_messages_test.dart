@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shireitou/src/host_connection.dart';
+import 'package:shireitou/src/prefs.dart';
 import 'package:shireitou/src/session_detail/client_queued_messages.dart';
 import 'package:shireitou/src/session_detail/pending_messages.dart';
 import 'package:shireitou/src/session_detail/session_detail_view.dart';
@@ -197,6 +198,136 @@ void main() {
           .enqueue(_msg('m1', 'first'));
 
       await connection.disconnect();
+      expect(
+        container.read(clientQueuedMessagesProvider(testHost.key)),
+        isEmpty,
+      );
+    });
+
+    test(
+      'persists queued messages to PrefsStore and restores across restarts',
+      () async {
+        final prefs = MemoryPrefsStore();
+        final conn1 = FakeHostConnection(
+          const HostState(status: ConnectionStatus.reconnecting),
+        );
+        final c1 = ProviderContainer(
+          overrides: [
+            ...hostOverrides(connection: conn1),
+            prefsStoreProvider.overrideWithValue(prefs),
+          ],
+        );
+        addTearDown(c1.dispose);
+
+        c1
+            .read(clientQueuedMessagesProvider(testHost.key).notifier)
+            .enqueue(_msg('m1', 'survive restart'));
+        await Future<void>.delayed(Duration.zero);
+        c1.dispose();
+
+        final conn2 = FakeHostConnection(
+          const HostState(status: ConnectionStatus.reconnecting),
+        );
+        final c2 = ProviderContainer(
+          overrides: [
+            ...hostOverrides(connection: conn2),
+            prefsStoreProvider.overrideWithValue(prefs),
+          ],
+        );
+        addTearDown(c2.dispose);
+
+        c2.read(clientQueuedMessagesProvider(testHost.key));
+        await Future<void>.delayed(Duration.zero);
+        expect(
+          c2.read(clientQueuedMessagesProvider(testHost.key)).map((m) => m.id),
+          ['m1'],
+        );
+      },
+    );
+
+    test('re-queues lost chat/turnStarted on connectionLost and flushes on reconnect', () async {
+      final prefs = MemoryPrefsStore();
+      final conn = FakeHostConnection(
+        const HostState(status: ConnectionStatus.reconnecting),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          ...hostOverrides(connection: conn),
+          prefsStoreProvider.overrideWithValue(prefs),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(clientQueuedMessagesProvider(testHost.key));
+      conn.failureController.add(
+        ActionFailure(
+          channel: 'ahp-chat:/1',
+          clientSeq: 1,
+          action: ChatTurnStartedAction(
+            turnId: 'lost-1',
+            startedAt: '2026-12-04T00:00:00Z',
+            message: userMessage('do not lose me'),
+          ).toJson(),
+          kind: ActionFailureKind.connectionLost,
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        container
+            .read(clientQueuedMessagesProvider(testHost.key))
+            .map((m) => m.id),
+        ['lost-1'],
+      );
+
+      conn.emit(
+        HostState(
+          status: ConnectionStatus.connected,
+          chatChannels: {
+            'ahp-chat:/1': ChannelMirror.snapshot(chatFixture(active: false)),
+          },
+        ),
+      );
+      expect(
+        container.read(clientQueuedMessagesProvider(testHost.key)),
+        isEmpty,
+      );
+      expect(conn.dispatched, hasLength(1));
+      expect(conn.dispatched.single.$2['turnId'], 'lost-1');
+    });
+
+    test('waits for chat snapshot before flushing onto an unmirrored chat', () async {
+      final prefs = MemoryPrefsStore();
+      final conn = FakeHostConnection(
+        const HostState(status: ConnectionStatus.reconnecting),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          ...hostOverrides(connection: conn),
+          prefsStoreProvider.overrideWithValue(prefs),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container
+          .read(clientQueuedMessagesProvider(testHost.key).notifier)
+          .enqueue(_msg('m1', 'wait for mirror'));
+
+      // Reconnect before chat channel is mirrored: should subscribe, not guess.
+      conn.emit(const HostState(status: ConnectionStatus.connected));
+      await Future<void>.delayed(Duration.zero);
+      expect(conn.dispatched, isEmpty);
+      expect(conn.subscribed, ['ahp-chat:/1']);
+
+      // Snapshot arrives showing a busy chat: queues as pendingMessageSet.
+      conn.emit(
+        HostState(
+          status: ConnectionStatus.connected,
+          chatChannels: {'ahp-chat:/1': ChannelMirror.snapshot(chatFixture())},
+        ),
+      );
+      expect(conn.dispatched, hasLength(1));
+      expect(conn.dispatched.single.$2['type'], 'chat/pendingMessageSet');
+      expect(conn.dispatched.single.$2['id'], 'm1');
       expect(
         container.read(clientQueuedMessagesProvider(testHost.key)),
         isEmpty,

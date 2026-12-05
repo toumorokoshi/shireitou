@@ -16,6 +16,7 @@ import 'package:uuid/uuid.dart';
 import 'auth/oauth_browser.dart';
 import 'auth/sign_in_dialog.dart';
 import 'composer/completion_cache.dart';
+import 'disk_session_cache.dart';
 import 'hosts/host_store.dart';
 import 'hosts/open_hosts.dart';
 import 'hosts/saved_hosts.dart';
@@ -145,12 +146,22 @@ class HostConnection extends Notifier<HostState> {
   final sessionCache = SessionCache();
   final _warmAttempted = <String>{};
   bool _warmingActive = false;
+  Timer? _warmDelayTimer;
+  SessionCatalogue _hydratedCatalogue = emptyCatalogue;
+  Timer? _diskFlushTimer;
+  bool _catalogueDirty = false;
+  final _dirtySessions = <String>{};
+  final _removedSessions = <String>{};
+
+  static const _warmStartDelay = Duration(seconds: 2);
+  static const _warmStepDelay = Duration(milliseconds: 250);
+  static const _diskFlushDelay = Duration(seconds: 1);
 
   @override
   HostState build() {
     ref.onDispose(_dispose);
     ref.listen(pinnedSessionsProvider, (_, pinned) {
-      _warmPinned(pinned);
+      _scheduleWarmPinned(pinned);
     });
     return const HostState();
   }
@@ -179,6 +190,8 @@ class HostConnection extends Notifier<HostState> {
     await _dispose();
     sessionCache.clear();
     _warmAttempted.clear();
+    _hydratedCatalogue = emptyCatalogue;
+    await _hydrateFromDisk();
     final client = AhpClient(
       uri: withConnectionToken(normalizeHostUri(url), token?.trim()),
       clientInfo: const Implementation(name: 'shireitou', version: '0.1.0'),
@@ -214,6 +227,23 @@ class HostConnection extends Notifier<HostState> {
     }
   }
 
+  Future<void> _hydrateFromDisk() async {
+    final disk = ref.read(sessionDiskCacheProvider);
+    final catalogue = await disk.loadCatalogue(host);
+    final sessions = await disk.loadSessions(
+      host,
+      limit: sessionCache.capacity,
+    );
+    if (!ref.mounted) return;
+    for (final MapEntry(:key, :value) in sessions) {
+      sessionCache.remember(key, value);
+    }
+    if (catalogue.isNotEmpty) {
+      _hydratedCatalogue = catalogue;
+      state = state.copyWith(sessions: catalogue);
+    }
+  }
+
   /// Retries or pings now instead of waiting (`AhpClient.checkConnection`).
   void checkConnection() => _client?.checkConnection();
 
@@ -226,26 +256,92 @@ class HostConnection extends Notifier<HostState> {
     await _dispose();
     sessionCache.clear();
     _warmAttempted.clear();
+    _hydratedCatalogue = emptyCatalogue;
+    _dirtySessions.clear();
+    _removedSessions.clear();
+    _catalogueDirty = false;
+    await ref.read(sessionDiskCacheProvider).clearHost(host);
     _publish(const HostState());
   }
 
   void _publish(HostState next) {
     final previous = state;
-    ref.read(toolCallTimingsProvider(host).notifier).observe(next, clock.now());
-    recordSessionCache(sessionCache, previous, next);
-    state = next;
-    if (next.status == ConnectionStatus.connected &&
-        (previous.status != ConnectionStatus.connected ||
-            !identical(previous.sessions, next.sessions))) {
-      if (previous.status != ConnectionStatus.connected) {
-        _warmAttempted.clear();
+    final effective =
+        next.status != ConnectionStatus.connected &&
+            next.sessions.isEmpty &&
+            _hydratedCatalogue.isNotEmpty
+        ? next.copyWith(sessions: _hydratedCatalogue)
+        : next;
+    if (next.status == ConnectionStatus.connected) {
+      _hydratedCatalogue = emptyCatalogue;
+    }
+    ref
+        .read(toolCallTimingsProvider(host).notifier)
+        .observe(effective, clock.now());
+    final delta = recordSessionCache(sessionCache, previous, effective);
+    state = effective;
+    if (effective.status == ConnectionStatus.connected) {
+      if (!identical(previous.sessions, effective.sessions)) {
+        _catalogueDirty = true;
       }
-      _warmPinned(ref.read(pinnedSessionsProvider));
+      if (delta.updated.isNotEmpty ||
+          delta.removed.isNotEmpty ||
+          _catalogueDirty) {
+        _dirtySessions.addAll(delta.updated);
+        _dirtySessions.removeAll(delta.removed);
+        _removedSessions.addAll(delta.removed);
+        _removedSessions.removeAll(delta.updated);
+        _scheduleDiskFlush();
+      }
+    }
+    if (effective.status == ConnectionStatus.connected &&
+        (previous.status != ConnectionStatus.connected ||
+            !identical(previous.sessions, effective.sessions) ||
+            (isHighLatencyMs(previous.latencyMs) &&
+                !isHighLatencyMs(effective.latencyMs)))) {
+      _scheduleWarmPinned(ref.read(pinnedSessionsProvider));
     }
   }
 
-  void _warmPinned(Set<SessionRef> pinned) {
-    if (_client == null || state.status != ConnectionStatus.connected) return;
+  void _scheduleDiskFlush() {
+    _diskFlushTimer?.cancel();
+    _diskFlushTimer = Timer(_diskFlushDelay, () {
+      _diskFlushTimer = null;
+      unawaited(_flushDiskCache());
+    });
+  }
+
+  Future<void> _flushDiskCache() async {
+    if (!ref.mounted) return;
+    final disk = ref.read(sessionDiskCacheProvider);
+    final saveCatalogue = _catalogueDirty;
+    final updated = Set<String>.of(_dirtySessions);
+    final removed = Set<String>.of(_removedSessions);
+    _catalogueDirty = false;
+    _dirtySessions.clear();
+    _removedSessions.clear();
+    if (saveCatalogue) {
+      await disk.saveCatalogue(host, state.sessions);
+    }
+    for (final sessionUri in updated) {
+      final cached = sessionCache.peek(sessionUri);
+      if (cached != null) {
+        await disk.saveSession(host, sessionUri, cached);
+      }
+    }
+    for (final sessionUri in removed) {
+      await disk.removeSession(host, sessionUri);
+    }
+  }
+
+  void _scheduleWarmPinned(Set<SessionRef> pinned) {
+    if (_client == null ||
+        state.status != ConnectionStatus.connected ||
+        isHighLatencyMs(state.latencyMs)) {
+      _warmDelayTimer?.cancel();
+      _warmDelayTimer = null;
+      return;
+    }
     if (pinnedSessionsToWarm(
       host: host,
       pinned: pinned,
@@ -255,7 +351,12 @@ class HostConnection extends Notifier<HostState> {
     ).isEmpty) {
       return;
     }
-    unawaited(_drainWarmQueue());
+    if (_warmingActive || _warmDelayTimer != null) return;
+    _warmDelayTimer = Timer(_warmStartDelay, () {
+      _warmDelayTimer = null;
+      if (!ref.mounted) return;
+      unawaited(_drainWarmQueue());
+    });
   }
 
   Future<void> _drainWarmQueue() async {
@@ -264,7 +365,9 @@ class HostConnection extends Notifier<HostState> {
     try {
       while (true) {
         final client = _client;
-        if (client == null || state.status != ConnectionStatus.connected) {
+        if (client == null ||
+            state.status != ConnectionStatus.connected ||
+            isHighLatencyMs(state.latencyMs)) {
           break;
         }
         final next = pinnedSessionsToWarm(
@@ -288,6 +391,8 @@ class HostConnection extends Notifier<HostState> {
             client.closeSession(session, chat);
           }
         }
+        await Future<void>.delayed(_warmStepDelay);
+        if (!ref.mounted || !identical(_client, client)) break;
       }
     } finally {
       _warmingActive = false;
@@ -480,6 +585,10 @@ class HostConnection extends Notifier<HostState> {
       _client ?? (throw StateError('not connected to a host'));
 
   Future<void> _dispose() async {
+    _warmDelayTimer?.cancel();
+    _warmDelayTimer = null;
+    _diskFlushTimer?.cancel();
+    _diskFlushTimer = null;
     await _authSubscription?.cancel();
     _authSubscription = null;
     await _auth?.close();

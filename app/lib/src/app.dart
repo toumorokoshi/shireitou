@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:ahp_client/ahp_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -11,6 +12,7 @@ import 'desktop/app_menu.dart';
 import 'desktop/desktop_window.dart';
 import 'desktop/tray_menu.dart';
 import 'hosts/open_hosts.dart';
+import 'network_monitor.dart';
 import 'notifications/notifications.dart';
 import 'screens/connect_screen.dart';
 import 'screens/sessions_screen.dart';
@@ -122,6 +124,8 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   late final AppLifecycleListener _lifecycle;
+  late final NetworkChangeMonitor _networkMonitor;
+  StreamSubscription<void>? _networkSub;
 
   @override
   void initState() {
@@ -131,16 +135,32 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     _lifecycle = AppLifecycleListener(
       onResume: () => ref.read(openHostsProvider.notifier).checkConnections(),
     );
+    _networkMonitor = ref.read(networkChangeMonitorProvider);
+    _networkSub = _networkMonitor.onChange.listen(
+      (_) => ref.read(openHostsProvider.notifier).checkConnections(),
+    );
   }
 
   @override
   void dispose() {
+    unawaited(_networkSub?.cancel());
+    _networkMonitor.stop();
     _lifecycle.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final reconnecting = ref.watch(
+      hostInfosProvider.select(
+        (hosts) => hosts.any((h) => h.status == ConnectionStatus.reconnecting),
+      ),
+    );
+    if (reconnecting) {
+      _networkMonitor.start();
+    } else {
+      _networkMonitor.stop();
+    }
     final live = ref.watch(
       hostInfosProvider.select((hosts) => hosts.any((h) => h.live)),
     );

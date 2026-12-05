@@ -181,6 +181,7 @@ class HostInfo {
     this.serverName,
     this.error,
     this.protocolVersion,
+    this.latencyMs,
     this.label = '',
   });
 
@@ -198,6 +199,9 @@ class HostInfo {
 
   /// The negotiated protocol version.
   final String? protocolVersion;
+
+  /// Smoothed round-trip latency in milliseconds, when measured.
+  final int? latencyMs;
 
   /// A name that tells it apart from the other open hosts
   /// ([hostLabels]).
@@ -218,6 +222,7 @@ class HostInfo {
     serverName: serverName,
     error: error,
     protocolVersion: protocolVersion,
+    latencyMs: latencyMs,
     label: label,
   );
 
@@ -229,17 +234,28 @@ class HostInfo {
       other.serverName == serverName &&
       other.error == error &&
       other.protocolVersion == protocolVersion &&
+      other.latencyMs == latencyMs &&
       other.label == label;
 
   @override
-  int get hashCode =>
-      Object.hash(host, status, serverName, error, protocolVersion, label);
+  int get hashCode => Object.hash(
+    host,
+    status,
+    serverName,
+    error,
+    protocolVersion,
+    latencyMs,
+    label,
+  );
 }
 
 /// A host's connection status for the user: "Connected", "Connecting…",
 /// or the error of a failed connect.
 String hostStatusText(HostInfo host) => switch (host.status) {
-  ConnectionStatus.connected => 'Connected',
+  ConnectionStatus.connected =>
+    isHighLatencyMs(host.latencyMs)
+        ? 'Slow link (${host.latencyMs} ms)'
+        : 'Connected',
   ConnectionStatus.reconnecting => 'Reconnecting…',
   ConnectionStatus.connecting => 'Connecting…',
   ConnectionStatus.failed => host.error ?? 'Failed',
@@ -275,9 +291,15 @@ final hostInfosProvider = Provider<List<HostInfo>>((ref) {
   final hosts = [
     for (final host in ref.watch(openHostsProvider))
       () {
-        final (status, serverName, error, version) = ref.watch(
+        final (status, serverName, error, version, latencyMs) = ref.watch(
           hostConnectionProvider(host.key).select(
-            (s) => (s.status, s.serverInfo?.name, s.error, s.protocolVersion),
+            (s) => (
+              s.status,
+              s.serverInfo?.name,
+              s.error,
+              s.protocolVersion,
+              s.latencyMs,
+            ),
           ),
         );
         return HostInfo(
@@ -286,6 +308,7 @@ final hostInfosProvider = Provider<List<HostInfo>>((ref) {
           serverName: serverName,
           error: error,
           protocolVersion: version,
+          latencyMs: latencyMs,
         );
       }(),
   ];

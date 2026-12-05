@@ -1,3 +1,65 @@
+## 2026-12-04: High-latency and flaky-link resilience (Tiers 1 & 2)
+
+On high-latency, intermittent links (e.g. GEO satellite inflight Wi-Fi over
+Tailscale DERP with ~750 ms base RTT and 1.5 s spikes), `shireitou` entered
+a self-inflicted reconnect loop: clearing `_warmAttempted` on every
+reconnect combined with uncapped pinned-session pre-warming re-downloaded
+hundreds of megabytes of uncompressed JSON after every drop, head-of-line
+blocking `AhpClient`'s fixed 10 s `ping` timeout (which ignored actively
+arriving frames) and tearing down healthy sockets. Separately, views that
+failed to open while offline stayed stuck in an error state, in-flight
+messages and actions lost to `connectionLost` were discarded, and the
+session cache was memory-only.
+
+- **Traffic-aware liveness, RTT-adaptive timeouts, compression, and
+  off-isolate JSON decoding (`packages/ahp_client/`):**
+  - Added pure link-health helpers (`lib/src/link_health.dart`) for
+    exponentially smoothed RTT (`HostState.latencyMs`), RTT-scaled ping
+    (10–45 s), pending-action (30–90 s), and handshake (30–60 s) timeouts,
+    inbound-traffic freshness (`isInboundFresh`), and ±25% jittered
+    reconnect backoff (`jitteredReconnectDelay`).
+  - Updated `AhpClient` (`lib/src/client.dart`) to decode inbound frames
+    through `Peer.withoutJson` (recording `_lastInboundAt` on every frame
+    and offloading JSON frames ≥ 256 KB to `Isolate.run` on native via
+    `decodeJsonFrame`), ignore ping timeouts while inbound traffic is
+    arriving, and require `pingMaxMisses` (2) consecutive silent misses
+    before dropping the socket.
+  - Updated `transport_io.dart` to negotiate RFC 7692 `permessage-deflate`
+    (`CompressionOptions.compressionDefault`). Server-side `perMessageDeflate`
+    in the sibling `pi-agent-host-protocol` repo is tracked in `GAPS.md`.
+- **Bounded, deferred, latency-gated pre-warming & slow-link indicator
+  (`app/lib/src/session_cache.dart`, `host_connection.dart`,
+  `hosts/open_hosts.dart`, `screens/sessions_screen.dart`):**
+  - `pinnedSessionsToWarm` now filters out archived sessions, sorts by
+    `modifiedAt` descending, and caps to `min(10, cache.capacity)`.
+  - `HostConnection` keeps `_warmAttempted` across reconnects (clearing
+    only on `connect`/`disconnect`), defers warming by 2 s with 250 ms
+    pacing, and pauses warming when `isHighLatencyMs(state.latencyMs)`.
+  - Exposed `HostInfo.latencyMs` and a subtle `Slow link · N ms` indicator
+    in the title bar when connected at ≥ 500 ms RTT.
+- **Persistent offline queues, disk session cache, auto-retry views, and
+  OS network-change detection (`app/lib/src/`):**
+  - Added `SessionDiskCache` (`disk_session_cache.dart`, atomic JSON files
+    on native IO, no-op stub on web) to hydrate each host's catalogue and
+    LRU sessions on startup and flush updates with a 1 s debounce.
+  - Hardened `ClientQueuedMessagesNotifier` (`client_queued_messages.dart`)
+    with `PrefsStore` persistence, automatic re-queueing of lost
+    `chat/turnStarted` and queued `chat/pendingMessageSet` actions on
+    `connectionLost`, and safe chat-channel subscription before flushing
+    unmirrored chats.
+  - Added `OfflineOutboxNotifier` (`offline_outbox.dart`) to persist and
+    replay retryable non-message actions (approvals, input answers, stop,
+    archive, read, rename, working directory, config) while offline or
+    after `connectionLost`.
+  - Updated `SessionDetailView` and `ChannelSubscriber` to auto-retry
+    `openSession` / `subscribe` on reconnect, render cached views with an
+    offline banner, suppress remote `completions` offline, and extend
+    `draftDelay` to 3 s on high-latency links.
+  - Added `NetworkChangeMonitor` (`network_monitor.dart`: 3 s interface
+    fingerprint polling on native while any host is reconnecting, `window`
+    `online` listener on web) wired into `HomeScreen` to call
+    `checkConnections()` immediately when connectivity returns.
+
 ## 2026-12-03: Timeline scroll performance optimizations
 
 Scrolling the conversation timeline triggered full `_TimelineState`

@@ -187,6 +187,7 @@ void main() {
   AhpClient newClient({
     Duration pingInterval = Duration.zero,
     Duration pingTimeout = const Duration(seconds: 1),
+    int pingMaxMisses = 2,
     Duration pendingActionTimeout = Duration.zero,
     Duration handshakeTimeout = const Duration(seconds: 5),
   }) => AhpClient(
@@ -195,6 +196,7 @@ void main() {
     connector: host.connect,
     pingInterval: pingInterval,
     pingTimeout: pingTimeout,
+    pingMaxMisses: pingMaxMisses,
     pendingActionTimeout: pendingActionTimeout,
     handshakeTimeout: handshakeTimeout,
   );
@@ -803,5 +805,100 @@ void main() {
       expect(client.state.chatChannels['ahp-chat:/a'], same(before));
       expect(client.state.serverSeq, 7);
     });
+  });
+
+  group('link health and liveness', () {
+    test(
+      'a ping timeout does not drop the socket while inbound traffic arrives',
+      () async {
+        client = newClient(
+          pingInterval: const Duration(milliseconds: 25),
+          pingTimeout: const Duration(milliseconds: 25),
+          pingMaxMisses: 1,
+        );
+        var pingCount = 0;
+        host.onPing = () {
+          pingCount++;
+          // Simulate inbound streaming traffic arriving while the ping
+          // response is head-of-line blocked.
+          Timer(const Duration(milliseconds: 5), () {
+            if (host.peers.isNotEmpty) {
+              host.peers.last.sendNotification('action', {
+                'channel': rootChannel,
+                'action': RootActiveSessionsChangedAction(
+                  activeSessions: pingCount,
+                ).toJson(),
+                'serverSeq': 5 + pingCount,
+              });
+            }
+          });
+          return Completer<void>().future;
+        };
+        await client.connect();
+        await Future<void>.delayed(const Duration(milliseconds: 110));
+        expect(pingCount, greaterThanOrEqualTo(2));
+        expect(client.state.status, ConnectionStatus.connected);
+        expect(host.opens, 1);
+      },
+    );
+
+    test(
+      'requires pingMaxMisses consecutive silent timeouts before reconnecting',
+      () async {
+        client = newClient(
+          pingInterval: const Duration(milliseconds: 20),
+          pingTimeout: const Duration(milliseconds: 15),
+          pingMaxMisses: 2,
+        );
+        var pingCount = 0;
+        host.onPing = () {
+          pingCount++;
+          // First ping times out silently, second succeeds.
+          if (pingCount == 1) return Completer<void>().future;
+          return null;
+        };
+        await client.connect();
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        expect(pingCount, greaterThanOrEqualTo(2));
+        expect(client.state.status, ConnectionStatus.connected);
+        expect(host.opens, 1);
+      },
+    );
+
+    test(
+      'measures smoothed RTT into HostState.latencyMs and clears on close',
+      () async {
+        client = newClient(
+          pingInterval: const Duration(milliseconds: 20),
+          pingTimeout: const Duration(seconds: 1),
+        );
+        host.onPing = () =>
+            Future<void>.delayed(const Duration(milliseconds: 30));
+        await client.connect();
+        final withLatency = await client.states.firstWhere(
+          (s) => s.latencyMs != null,
+        );
+        expect(withLatency.latencyMs, greaterThanOrEqualTo(15));
+        await client.close();
+        expect(client.state.latencyMs, isNull);
+      },
+    );
+
+    test(
+      'decodes large inbound frames off-isolate while preserving message order',
+      () async {
+        await client.connect();
+        final bigTitle = 'x' * (largeJsonFrameThreshold + 1024);
+        host.onSubscribe = (channel) => {
+          'resource': channel,
+          'state': channel == 'pi:/a'
+              ? {..._sessionState, 'title': bigTitle}
+              : _chatState,
+          'fromSeq': 5,
+        };
+        await client.openSession('pi:/a');
+        expect(client.state.sessionChannels['pi:/a']!.state.title, bigTitle);
+      },
+    );
   });
 }

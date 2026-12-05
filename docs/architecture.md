@@ -30,8 +30,14 @@ WebSocket ──► json_rpc_2 Peer ──► AhpClient (I/O edge)
   (`RootAction`, `SessionAction`, `ChatAction`).
 - **Transport and framing:** `web_socket_channel` opens the socket and
   `json_rpc_2`'s `Peer` handles JSON-RPC 2.0 in both directions (requests,
-  responses, notifications). The connector is injectable, so tests use an
-  in-memory `StreamChannelController` with a fake host peer.
+  responses, notifications). On native (`dart:io`), `openWebSocket`
+  requests RFC 7692 `permessage-deflate` compression
+  (`CompressionOptions.compressionDefault`). Inbound frames of at least
+  `largeJsonFrameThreshold` (256 KB) are JSON-decoded in `Isolate.run`
+  (`decodeJsonFrame`) while preserving strict FIFO ordering, so huge
+  session/chat snapshots do not block liveness timers or UI frames. The
+  connector is injectable, so tests use an in-memory
+  `StreamChannelController` with a fake host peer.
 - **Completions:** `completions.dart` is pure: `completionToken` finds
   the `/` or `@` word before the cursor, and `slashCommands` lists the
   user-invocable skills (with their file URI) and prompts of a
@@ -179,7 +185,8 @@ now)` takes every state the client publishes (each action is its own
   `resolveSessionConfig` and `sessionConfigCompletions` are plain
   requests; `isMethodNotFound` tells an optional command the host lacks.
 - **Reconnect:** when the socket drops after a successful connect, the client
-  retries with exponential backoff (0.5 s doubling to 30 s) using
+  retries with jittered exponential backoff (±25% around 0.5 s doubling to
+  30 s, `jitteredReconnectDelay`) using
   `reconnect`, and falls back to `initialize` when the host answers
   `-32008 NotFound` (pi does this after a host restart). Channels in the
   replay's `missing` list, and mirrored session or chat channels that a
@@ -189,7 +196,8 @@ now)` takes every state the client publishes (each action is its own
   `HostState.missingChannels` (cleared by subscribing again); the session
   view then says the session is gone.
   Opening the socket and each handshake request (`initialize`,
-  `reconnect`, `listSessions`) has a `handshakeTimeout` (20 s), so an
+  `reconnect`, `listSessions`) uses an RTT-adaptive `handshakeTimeout`
+  (30 s base, scaled up to 60 s via `effectiveHandshakeTimeout`), so an
   attempt the host never answers is abandoned and retried instead of
   leaving the client in "Reconnecting…". A connection generation,
   bumped by `connect` and `close`, stops a loop or socket from an earlier
@@ -199,13 +207,49 @@ now)` takes every state the client publishes (each action is its own
   timed out; not a JSON-RPC error, a refused token or TLS), sending
   `initialize` instead of `reconnect` until the host has initialized
   once. `checkConnection()` ends the backoff wait early, or pings a
-  connected host at once.
-- **Liveness:** while connected the client sends `ping` every
-  `pingInterval` (15 s). No answer within `pingTimeout` (10 s) drops the
-  socket and starts the reconnect loop, so a dead socket (sleeping laptop,
-  dropped Wi-Fi, a proxy that swallowed the close) is noticed within about
-  25 s instead of waiting for TCP. Any JSON-RPC answer, even an error,
-  counts as alive (`isLivenessFailure`).
+  connected host at once; the app calls it both on foreground resume and
+  when `NetworkChangeMonitor` detects an interface or browser `online`
+  change while any host is reconnecting.
+- **Liveness and link health (`link_health.dart`):** while connected the
+  client sends `ping` every `pingInterval` (15 s) and tracks an
+  exponentially smoothed RTT (`updateSmoothedRtt`) published as
+  `HostState.latencyMs` (cleared on `close()`). Ping timeouts
+  (`effectivePingTimeout`, 10 s base up to 45 s) and pending-action
+  timeouts (`effectivePendingActionTimeout`, 30 s base up to 90 s) scale
+  with the smoothed RTT. Every inbound WebSocket frame timestamps
+  `_lastInboundAt`; a `ping` timeout is ignored while inbound traffic
+  arrived after the ping was sent (`isInboundFresh`), and the client
+  requires `pingMaxMisses` (2) consecutive silent timeouts before closing
+  the socket, preventing head-of-line traffic on high-RTT links from
+  causing self-inflicted reconnect loops. Any JSON-RPC answer, even an
+  error, counts as alive (`isLivenessFailure`).
+- **Offline caching, queues, and degraded-link behavior (`app/lib/src/`):**
+  - `SessionCache` (`session_cache.dart`) is backed on native platforms by
+    `FileSessionDiskCache` (`disk_session_cache.dart`, atomic JSON writes
+    in the app cache directory, debounced by 1 s), hydrating each host's
+    last catalogue and cached sessions on startup so the sidebar and
+    recently viewed sessions are immediately readable offline.
+  - Background pre-warming (`pinnedSessionsToWarm`) filters out archived
+    sessions, sorts by `modifiedAt` descending, caps to
+    `min(defaultMaxPinnedWarm, cache.capacity)` (10), defers start by 2 s
+    with 250 ms pacing, preserves `_warmAttempted` across reconnects, and
+    pauses when `isHighLatencyMs(state.latencyMs)` (≥ 500 ms).
+  - `ClientQueuedMessagesNotifier` (`client_queued_messages.dart`) persists
+    locally queued messages in `PrefsStore`, automatically re-queues user
+    messages lost to `ActionFailureKind.connectionLost`, and subscribes to
+    unmirrored chats on reconnect before flushing so it inspects live turn
+    state rather than assuming idle.
+  - `OfflineOutboxNotifier` (`offline_outbox.dart`) persists and replays
+    retryable non-message actions (tool approvals, input answers, stop,
+    archive, read, rename, working directory, config) while disconnected
+    or on `connectionLost`.
+  - `SessionDetailView` and `ChannelSubscriber` automatically retry
+    `openSession` / `subscribe` when the host transitions back to
+    `connected`; `SessionDetailView` renders the cached session with an
+    offline banner, suppresses remote `completions` while offline, and
+    throttles draft syncs (`draftDelay`) from 800 ms to 3 s on high-latency
+    links. The title bar displays a subtle `Slow link · N ms` indicator
+    when connected at ≥ 500 ms RTT.
 - **URIs are opaque:** the catalogue is keyed by the `resource` the host
   sends. pi publishes a session under the scheme it was created with, so
   one shireitou creates is `ahp-session:/<id>`. Sessions pi did not create,

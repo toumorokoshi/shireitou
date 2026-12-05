@@ -17,6 +17,7 @@ import '../composer/directory_browser.dart';
 import '../connection_notices.dart';
 import '../host_connection.dart';
 import '../layout.dart';
+import '../offline_outbox.dart';
 import '../session_list/folder_grouping.dart';
 import '../session_list/pinned_store.dart';
 import '../session_list/session_list_view.dart';
@@ -117,6 +118,8 @@ const answerConfirmTimeout = Duration(seconds: 30);
 
 class _SessionDetailViewState extends ConsumerState<SessionDetailView> {
   late final HostConnection _connection;
+  late final OfflineOutboxNotifier _outbox;
+  ConnectionStatus _hostStatus = ConnectionStatus.disconnected;
   StreamSubscription<ActionFailure>? _failures;
 
   /// The default chat, subscribed by `openSession`.
@@ -168,6 +171,8 @@ class _SessionDetailViewState extends ConsumerState<SessionDetailView> {
   void initState() {
     super.initState();
     _connection = ref.read(hostConnectionProvider(context.host).notifier);
+    _outbox = ref.read(offlineOutboxProvider(context.host).notifier);
+    _hostStatus = ref.read(hostConnectionProvider(context.host)).status;
     _connection.touchCachedSession(widget.session);
     _failures = _connection.failures.listen(_onFailure);
     _commands = ref.read(appCommandsProvider).stream.listen(_onCommand);
@@ -183,6 +188,7 @@ class _SessionDetailViewState extends ConsumerState<SessionDetailView> {
       }
       setState(() {
         _defaultChat = chat;
+        _error = null;
         _opening = false;
       });
       final summary = ref
@@ -215,7 +221,14 @@ class _SessionDetailViewState extends ConsumerState<SessionDetailView> {
         failure.channel == _defaultChat ||
         failure.channel == _selectedChat ||
         (session?.chats.any((c) => c.resource == failure.channel) ?? false);
-    if (ours) _showMessage(describeActionFailure(failure));
+    if (ours) {
+      _showMessage(
+        describeActionFailure(
+          failure,
+          willRetry: isAutoRetriedFailure(failure),
+        ),
+      );
+    }
   }
 
   void _forgetAnswer(String id) {
@@ -256,10 +269,31 @@ class _SessionDetailViewState extends ConsumerState<SessionDetailView> {
   /// locally; a rejection, or no removal within the client's
   /// pending-action timeout, shows the entry again.
   void _answer(SessionInputRequest entry, JsonMap action) {
+    if (_hostStatus != ConnectionStatus.connected &&
+        _outbox.enqueueIfRetryable(entry.chat, action)) {
+      if (answerActionTypes.contains(action['type'])) {
+        setState(() {
+          _forgetAnswer(entry.id);
+          _answered[entry.id] = (chat: entry.chat, clientSeq: -1);
+        });
+      }
+      _showMessage('Queued locally — will send when reconnected.');
+      return;
+    }
     final int seq;
     try {
       seq = _connection.dispatch(entry.chat, action);
     } on StateError catch (error) {
+      if (_outbox.enqueueIfRetryable(entry.chat, action)) {
+        if (answerActionTypes.contains(action['type'])) {
+          setState(() {
+            _forgetAnswer(entry.id);
+            _answered[entry.id] = (chat: entry.chat, clientSeq: -1);
+          });
+        }
+        _showMessage('Queued locally — will send when reconnected.');
+        return;
+      }
       _showMessage('Could not send that: ${error.message}');
       return;
     }
@@ -372,9 +406,22 @@ class _SessionDetailViewState extends ConsumerState<SessionDetailView> {
   }
 
   void _dispatch(String channel, JsonMap action) {
+    if (_hostStatus != ConnectionStatus.connected &&
+        _outbox.enqueueIfRetryable(channel, action)) {
+      if (action['type'] != 'session/isReadChanged') {
+        _showMessage('Queued locally — will send when reconnected.');
+      }
+      return;
+    }
     try {
       _connection.dispatch(channel, action);
     } on StateError catch (error) {
+      if (_outbox.enqueueIfRetryable(channel, action)) {
+        if (action['type'] != 'session/isReadChanged') {
+          _showMessage('Queued locally — will send when reconnected.');
+        }
+        return;
+      }
       _showMessage('Could not send that: ${error.message}');
     }
   }
@@ -532,6 +579,22 @@ class _SessionDetailViewState extends ConsumerState<SessionDetailView> {
 
   @override
   Widget build(BuildContext context) {
+    // Re-open this session automatically once the host reconnects if the
+    // initial open failed or returned no default chat while offline.
+    ref.listen(hostConnectionProvider(context.host).select((s) => s.status), (
+      previous,
+      next,
+    ) {
+      if (next == ConnectionStatus.connected &&
+          (_defaultChat == null || _error != null) &&
+          !_opening) {
+        setState(() {
+          _error = null;
+          _opening = true;
+        });
+        unawaited(_open());
+      }
+    });
     // New turns clear IsRead; while the session is open, it stays read.
     ref.listen(
       hostConnectionProvider(context.host)
@@ -542,6 +605,24 @@ class _SessionDetailViewState extends ConsumerState<SessionDetailView> {
           scheduleMicrotask(() => _setRead(true));
         }
       },
+    );
+    final hostStatus = _hostStatus = ref.watch(
+      hostConnectionProvider(context.host).select((s) => s.status),
+    );
+    final hostLatencyMs = ref.watch(
+      hostConnectionProvider(context.host).select((s) => s.latencyMs),
+    );
+    final outboxCount = ref.watch(
+      offlineOutboxProvider(context.host).select(
+        (items) => items
+            .where(
+              (item) =>
+                  item.channel == widget.session ||
+                  item.channel == _defaultChat ||
+                  item.channel == _selectedChat,
+            )
+            .length,
+      ),
     );
     final cached = _connection.cachedSession(widget.session);
     final summary = ref.watch(
@@ -634,7 +715,9 @@ class _SessionDetailViewState extends ConsumerState<SessionDetailView> {
       _ when missing => const Center(
         child: Text('This session is no longer available on the host.'),
       ),
-      (_, final error?) => Center(child: Text('Could not open: $error')),
+      (null, _) when hostStatus != ConnectionStatus.connected && !_opening =>
+        const Center(child: Text('Offline — waiting to reconnect…')),
+      (null, final error?) => Center(child: Text('Could not open: $error')),
       (null, _) when _opening || _selectedChat != null => const Center(
         child: CircularProgressIndicator(),
       ),
@@ -668,9 +751,6 @@ class _SessionDetailViewState extends ConsumerState<SessionDetailView> {
         ),
       ),
     };
-    final hostStatus = ref.watch(
-      hostConnectionProvider(context.host).select((s) => s.status),
-    );
     final clientQueued = ref.watch(clientQueuedMessagesProvider(context.host));
     final pending = chat == null
         ? const <PendingMessageItem>[]
@@ -704,6 +784,13 @@ class _SessionDetailViewState extends ConsumerState<SessionDetailView> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (hostStatus != ConnectionStatus.connected && !missing) ...[
+              _OfflineSessionBanner(
+                showingCached: chat != null,
+                queuedActions: outboxCount,
+              ),
+              const Divider(height: 1),
+            ],
             if (chats.length > 1 && !missing) ...[
               ChatSwitcher(
                 chats: chats,
@@ -821,6 +908,9 @@ class _SessionDetailViewState extends ConsumerState<SessionDetailView> {
                           if (action != null) _dispatch(chatUri!, action);
                         },
                         draft: chat.draft,
+                        draftDelay: isHighLatencyMs(hostLatencyMs)
+                            ? const Duration(seconds: 3)
+                            : const Duration(milliseconds: 800),
                         history: sentMessages(chat),
                         onEditQueued: () {
                           if (pending.isEmpty) return false;
@@ -867,7 +957,9 @@ class _SessionDetailViewState extends ConsumerState<SessionDetailView> {
                             token: token,
                             commands: commands,
                             cached: hostTriggers.isEmpty ? null : cache[key],
-                            request: hostTriggers.isEmpty
+                            request:
+                                hostTriggers.isEmpty ||
+                                    hostStatus != ConnectionStatus.connected
                                 ? null
                                 : () async {
                                     final items = await _connection.completions(
@@ -2334,4 +2426,42 @@ class _FollowUpInputState extends State<FollowUpInput> {
     ),
     null => field,
   };
+}
+
+class _OfflineSessionBanner extends StatelessWidget {
+  const _OfflineSessionBanner({
+    required this.showingCached,
+    required this.queuedActions,
+  });
+
+  final bool showingCached;
+  final int queuedActions;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final label = showingCached
+        ? queuedActions > 0
+              ? 'Offline — showing cached view · $queuedActions action${queuedActions == 1 ? '' : 's'} queued'
+              : 'Offline — showing cached view · Messages and actions will queue locally'
+        : 'Offline — waiting to reconnect…';
+    return Container(
+      color: colors.raisedSurface,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: Row(
+        children: [
+          Icon(Icons.cloud_off_outlined, size: 15, color: colors.mutedText),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              label,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: colors.mutedText),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

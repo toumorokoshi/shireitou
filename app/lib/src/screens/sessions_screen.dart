@@ -19,6 +19,7 @@ import '../host_connection.dart';
 import '../hosts/open_hosts.dart';
 import '../hosts/saved_hosts.dart';
 import '../layout.dart';
+import '../offline_outbox.dart';
 import '../session_detail/editable_title.dart';
 import '../session_detail/session_detail_view.dart';
 import '../session_list/folder_grouping.dart';
@@ -487,18 +488,46 @@ class _SessionsScreenState extends ConsumerState<SessionsScreen> {
   /// Dispatches a session [action] from the list; the host's rejection is
   /// reported here unless the session is open (its view reports it).
   void _dispatchToSession(SessionRef session, JsonMap action) {
+    final hostState = ref.read(hostConnectionProvider(session.host));
+    if (hostState.status != ConnectionStatus.connected) {
+      final queued = ref
+          .read(offlineOutboxProvider(session.host).notifier)
+          .enqueueIfRetryable(session.session, action);
+      if (queued) {
+        if (action['type'] != 'session/isReadChanged') {
+          _showMessage('Queued locally — will send when reconnected.');
+        }
+        return;
+      }
+    }
     final connection = ref.read(hostConnectionProvider(session.host).notifier);
+    // Keep the offline outbox active so connectionLost failures are retried.
+    ref.read(offlineOutboxProvider(session.host));
     _failureSubscriptions[session.host] ??= connection.failures.listen((
       failure,
     ) {
       final mine = _dispatched[session.host]?.remove(failure.clientSeq);
       if (mine != true || failure.channel == _selected?.session) return;
-      _showMessage(describeActionFailure(failure));
+      _showMessage(
+        describeActionFailure(
+          failure,
+          willRetry: isAutoRetriedFailure(failure),
+        ),
+      );
     });
     try {
       final seq = connection.dispatch(session.session, action);
       (_dispatched[session.host] ??= {}).add(seq);
     } on StateError catch (error) {
+      final queued = ref
+          .read(offlineOutboxProvider(session.host).notifier)
+          .enqueueIfRetryable(session.session, action);
+      if (queued) {
+        if (action['type'] != 'session/isReadChanged') {
+          _showMessage('Queued locally — will send when reconnected.');
+        }
+        return;
+      }
       _showMessage('Could not send that: ${error.message}');
     }
   }
@@ -654,6 +683,12 @@ class _SessionsScreenState extends ConsumerState<SessionsScreen> {
       for (final h in hosts)
         if (h.status == ConnectionStatus.reconnecting) h.label,
     ];
+    final slowHosts = [
+      for (final h in hosts)
+        if (h.status == ConnectionStatus.connected &&
+            isHighLatencyMs(h.latencyMs))
+          h,
+    ];
     final selected = _selected;
     final byRef = {for (final s in sessions) s.ref: s.summary};
     final runLabels = labelsOfRuns(ref.watch(runGroupsProvider));
@@ -709,6 +744,29 @@ class _SessionsScreenState extends ConsumerState<SessionsScreen> {
               hosts.length > 1
                   ? 'Reconnecting ${reconnecting.join(', ')}…'
                   : 'Reconnecting…',
+            ),
+          ),
+        ),
+      if (reconnecting.isEmpty && slowHosts.isNotEmpty)
+        Tooltip(
+          message: 'High-latency connection — background pre-fetching paused',
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.network_check,
+                  size: 16,
+                  color: AppColors.of(context).statusColors.attention,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  slowHosts.length == 1 && hosts.length == 1
+                      ? 'Slow link · ${slowHosts.first.latencyMs} ms'
+                      : 'Slow link (${slowHosts.map((h) => '${h.label} ${h.latencyMs} ms').join(', ')})',
+                ),
+              ],
             ),
           ),
         ),

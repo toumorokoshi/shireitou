@@ -211,6 +211,64 @@ void main() {
     expect(toWarm, ['pi:/warm']);
   });
 
+  test(
+    'pinnedSessionsToWarm skips archived, sorts by modifiedAt desc, and caps',
+    () {
+      final cache = SessionCache(capacity: 5);
+      final state = HostState(
+        status: ConnectionStatus.connected,
+        sessions: catalogueFromSummaries([
+          session('old', title: 'Old', modifiedAt: '2026-11-01T00:00:00Z'),
+          session(
+            'newest',
+            title: 'Newest',
+            modifiedAt: '2026-12-03T00:00:00Z',
+          ),
+          session('mid', title: 'Mid', modifiedAt: '2026-11-15T00:00:00Z'),
+          session(
+            'archived',
+            title: 'Archived',
+            status: SessionStatus.idle.bits | SessionStatus.isArchived.bits,
+            modifiedAt: '2026-12-04T00:00:00Z',
+          ),
+        ]),
+      );
+
+      final toWarm = pinnedSessionsToWarm(
+        host: 'ws://127.0.0.1:1',
+        pinned: const {
+          (host: 'ws://127.0.0.1:1', session: 'pi:/old'),
+          (host: 'ws://127.0.0.1:1', session: 'pi:/newest'),
+          (host: 'ws://127.0.0.1:1', session: 'pi:/mid'),
+          (host: 'ws://127.0.0.1:1', session: 'pi:/archived'),
+        },
+        state: state,
+        cache: cache,
+        maxWarm: 2,
+      );
+
+      expect(toWarm, ['pi:/newest', 'pi:/mid']);
+    },
+  );
+
+  test('encodeCachedSession and encodeCatalogue round-trip cleanly', () {
+    final original = CachedSession(
+      session: _sessionState('pi:/1', 'ahp-chat:/1'),
+      defaultChat: 'ahp-chat:/1',
+      chats: {'ahp-chat:/1': _chatState('ahp-chat:/1', 'Saved reply')},
+    );
+    final decoded = decodeCachedSession(encodeCachedSession(original));
+    expect(decoded, isNotNull);
+    expect(decoded!.defaultChat, 'ahp-chat:/1');
+    expect(decoded.session.title, 'Title pi:/1');
+    expect(decoded.chats['ahp-chat:/1']!.turns.single.id, 't1');
+    expect(decodeCachedSession('bad'), isNull);
+
+    final cat = catalogueFromSummaries([session('1', title: 'One')]);
+    final decodedCat = decodeCatalogue(encodeCatalogue(cat));
+    expect(decodedCat['pi:/1']!.title, 'One');
+  });
+
   testWidgets(
     'SessionDetailView renders cached session immediately while openSession is in flight',
     (tester) async {
