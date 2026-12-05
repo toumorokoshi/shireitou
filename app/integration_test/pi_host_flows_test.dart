@@ -247,17 +247,21 @@ void main() {
       );
       expect(find.textContaining('Done', skipOffstage: false), findsWidgets);
 
-      // A message that never reached pi is rolled back, with a notice.
+      // A message that never reached pi is rolled back, re-queued
+      // automatically, and delivered once the connection returns, with a
+      // notice.
       debugPrint('pi host flows: lost message');
       relay.hold();
       await h.send('lost on the way');
       await h.waitFor(find.text('lost on the way'));
       relay.drop();
-      await h.waitFor(
-        find.textContaining('The connection dropped before the host confirmed'),
-      );
-      await h.waitForNone(find.text('lost on the way'));
+      await h.waitFor(find.textContaining('queued to retry automatically'));
       await h.waitForNone(reconnecting);
+      await h.followTimeline();
+      await h.waitFor(
+        find.text('pi faux reply: lost on the way', skipOffstage: false),
+      );
+      await h.waitFor(find.byTooltip('Send'));
 
       // pi restarts: it no longer knows the app, which initializes again;
       // the session was saved and keeps its history.

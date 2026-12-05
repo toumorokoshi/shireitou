@@ -2,7 +2,8 @@
  * The web app in Chromium against pi-agent-host-protocol with pi's faux
  * model (no API key): starting a session from the composer, a streamed
  * reply, a dropped connection in the middle of a reply (replayed), a
- * message lost with the connection (rolled back) and a host restart.
+ * message lost with the connection (re-queued and delivered) and a host
+ * restart.
  */
 import { expect, test } from "@playwright/test";
 import { connect, focusApp, type PiHost, piUnavailable, Relay, send, startPiHost } from "./support.ts";
@@ -47,16 +48,19 @@ test("a session, a reconnect, a lost message and a host restart", async ({ page 
 	await expect(reconnecting).toHaveCount(0);
 	await expect(page.getByText(/word3000 done\.$/)).toBeVisible({ timeout: 60_000 });
 
-	// A message that never reached pi is rolled back, with a notice.
+	// A message that never reached pi is rolled back, re-queued automatically,
+	// and delivered once the connection returns, with a notice.
 	relay.hold();
 	await send(page, "lost on the way");
 	await expect(page.getByText("lost on the way", { exact: true })).toBeVisible();
 	relay.drop();
 	// The snackbar's screen reader announcement has the same text for a moment.
 	await expect(
-		page.locator("flt-semantics-host").getByText(/^The connection dropped before the host confirmed/),
+		page
+			.locator("flt-semantics-host")
+			.getByText(/^The connection dropped before the host confirmed.*queued to retry automatically/),
 	).toBeVisible();
-	await expect(page.getByText("lost on the way", { exact: true })).toHaveCount(0);
+	await expect(page.getByText("pi faux reply: lost on the way")).toBeVisible();
 
 	// pi restarts: the browser initializes again and the session is still there.
 	await pi.restart();

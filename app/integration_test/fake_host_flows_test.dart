@@ -695,7 +695,7 @@ void main() {
   }, timeout: const Timeout(Duration(minutes: 3)));
 
   testWidgets('reconnecting after a dropped connection: a replay, a lost '
-      'action rolled back, a running turn kept and a session the host '
+      'message re-queued, a running turn kept and a session the host '
       'lost', (tester) async {
     final (h, host) = await _start(tester);
     await tester.tap(find.text('Scripted session'));
@@ -739,17 +739,17 @@ void main() {
     await h.followTimeline();
     await h.waitFor(find.textContaining('You said: greetings from elsewhere'));
 
-    // A message the host never received is rolled back after the
-    // reconnect, with a notice.
+    // A message the host never received is rolled back, re-queued
+    // automatically, and delivered after reconnect, with a notice.
     debugPrint('fake host flows: lost action');
     host.loseActions = true;
     await h.send('this one is lost');
     await h.waitFor(find.text('this one is lost'));
     await outage(() async => host.loseActions = false);
-    await h.waitFor(
-      find.textContaining('The connection dropped before the host confirmed'),
-    );
-    await h.waitForNone(find.text('this one is lost'));
+    await h.waitFor(find.textContaining('queued to retry automatically'));
+    await h.followTimeline();
+    await h.waitFor(find.textContaining('You said: this one is lost'));
+    await h.waitFor(find.byTooltip('Send'));
 
     // A running turn survives the outage and can still be stopped.
     debugPrint('fake host flows: running turn');
