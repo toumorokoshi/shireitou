@@ -504,7 +504,9 @@ class _NewSessionViewState extends ConsumerState<NewSessionView> {
     // in the composer's chip style (AV-096).
     final pickers = Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: composerMaxWidth),
+        constraints: BoxConstraints(
+          maxWidth: scaledComposerMaxWidth(chatTextScale(context)),
+        ),
         child: Padding(
           padding: EdgeInsets.fromLTRB(
             composerMargin.left - 6,
@@ -728,7 +730,9 @@ class StartingTimeline extends StatelessWidget {
     child: Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: timelineMaxWidth),
+        constraints: BoxConstraints(
+          maxWidth: scaledTimelineMaxWidth(chatTextScale(context)),
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

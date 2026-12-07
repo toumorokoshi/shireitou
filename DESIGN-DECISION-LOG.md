@@ -1,3 +1,18 @@
+## 2026-12-07: Chat column width follows the font size
+
+A larger font used to wrap the chat sooner, because the timeline's
+column stayed 920 px (`timelineMaxWidth`) while the text grew.
+
+- **Scale the column by the chat body's text scale.**
+  `textScaleFor` and `chatTextScale` (`session_detail_view.dart`) read
+  how much `bodyMedium` grows under `MediaQuery.textScaler`, which
+  already composes the app's font scale with the platform scaler.
+  `scaledTimelineMaxWidth` multiplies the 920 px column by that factor,
+  and `scaledComposerMaxWidth` adds the unscaled horizontal margin so
+  the composer box stays the same width as the messages. The
+  jump-to-latest inset uses the scaled column. The new-session picker
+  row and the starting timeline use the same widths.
+
 ## 2026-12-04: High-latency and flaky-link resilience (Tiers 1 & 2)
 
 On high-latency, intermittent links (e.g. GEO satellite inflight Wi-Fi over

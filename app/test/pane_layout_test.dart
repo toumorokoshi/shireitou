@@ -11,6 +11,7 @@ import 'package:shireitou/src/pane_resize_handle.dart';
 import 'package:shireitou/src/prefs.dart';
 import 'package:shireitou/src/review/review_pane_store.dart';
 import 'package:shireitou/src/session_detail/session_detail_view.dart';
+import 'package:shireitou/src/theme/font_scale.dart';
 import 'package:shireitou/src/session_list/session_list_view.dart';
 import 'package:shireitou/src/session_list/sidebar_store.dart';
 import 'package:super_sliver_list/super_sliver_list.dart';
@@ -120,6 +121,28 @@ void main() {
     expect(timelineEndInset(500), timelineSidePadding);
     expect(
       timelineEndInset(timelineMaxWidth + 2 * timelineSidePadding + 200),
+      timelineSidePadding + 100,
+    );
+  });
+
+  test('the chat column grows with the font scale and the composer '
+      'stays aligned with it', () {
+    expect(composerMargin.horizontal, composerMaxWidth - timelineMaxWidth);
+    expect(textScaleFor(TextScaler.noScaling, 13), 1);
+    expect(textScaleFor(TextScaler.linear(1.5), 14), 1.5);
+    expect(textScaleFor(TextScaler.linear(2), 0), 1);
+    expect(scaledTimelineMaxWidth(1), timelineMaxWidth);
+    expect(scaledComposerMaxWidth(1), composerMaxWidth);
+    expect(scaledTimelineMaxWidth(1.5), timelineMaxWidth * 1.5);
+    expect(
+      scaledComposerMaxWidth(1.5) - composerMargin.horizontal,
+      scaledTimelineMaxWidth(1.5),
+    );
+    expect(scaledTimelineMaxWidth(0.7), closeTo(timelineMaxWidth * 0.7, 1e-9));
+    expect(scaledTimelineMaxWidth(double.nan), timelineMaxWidth);
+    final wide = scaledTimelineMaxWidth(2);
+    expect(
+      timelineEndInset(wide + 2 * timelineSidePadding + 200, wide),
       timelineSidePadding + 100,
     );
   });
@@ -276,4 +299,22 @@ void main() {
       expect(tester.getRect(bubble).right, closeTo(button.right, 1));
     },
   );
+
+  testWidgets('a larger font widens the chat column and the composer', (
+    tester,
+  ) async {
+    reduceMotion(tester);
+    await _pump(
+      tester,
+      prefs: MemoryPrefsStore({fontScaleKey: '1.5'}),
+      size: const Size(1800, 900),
+    );
+    await tester.tap(find.text('Fix login').first);
+    await tester.pumpAndSettle();
+    final widths = tester
+        .widgetList<ConstrainedBox>(find.byType(ConstrainedBox))
+        .map((box) => box.constraints.maxWidth);
+    expect(widths, contains(scaledTimelineMaxWidth(1.5)));
+    expect(widths, contains(scaledComposerMaxWidth(1.5)));
+  });
 }

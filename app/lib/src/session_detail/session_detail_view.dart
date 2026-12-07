@@ -1801,88 +1801,92 @@ class _TimelineState extends ConsumerState<_Timeline> {
     // A reversed list keeps the newest row in view as it grows, and stays
     // put once the user scrolls up.
     final list = LayoutBuilder(
-      builder: (context, constraints) => Stack(
-        children: [
-          // Rows use plain Text (not SelectableText): the area makes them
-          // selectable, and on the web read-only text fields expose no text
-          // to screen readers (or browser tests).
-          RichSelectionArea(
-            child: SuperListView.builder(
-              controller: _scroll,
-              listController: _list,
-              reverse: true,
-              cacheExtent: 800,
-              padding: const EdgeInsets.symmetric(
-                horizontal: timelineSidePadding,
-                vertical: 8,
-              ),
-              itemCount: rows.length,
-              findChildIndexCallback: (key) {
-                if (key is! ValueKey<String>) return null;
-                final index = rows.indexOfKey(key.value);
-                return index == null ? null : rows.length - 1 - index;
-              },
-              itemBuilder: (context, index) {
-                final item = rows[rows.length - 1 - index];
-                return RepaintBoundary(
-                  key: ValueKey(item.key),
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        maxWidth: timelineMaxWidth,
-                      ),
-                      // Rows take the column's full width, as they did the
-                      // list's, so notes and bubbles keep their alignment.
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: LineSelection(
-                          child: buildTimelineItem(
-                            item,
-                            widget.onAction,
-                            onSignIn: widget.onSignIn,
-                            onOpenChat: widget.onOpenChat,
-                            onLoadOlder: widget.onLoadOlder,
-                            editableTurn: editableTurn,
-                            onEditMessage: widget.onEditMessage,
-                            onFork: widget.onFork,
-                            onForkAndDetach: widget.onForkAndDetach,
-                            expandedSteps: _expandedSteps,
-                            onToggleSteps: (key) => setState(
-                              () => _expandedSteps.contains(key)
-                                  ? _expandedSteps.remove(key)
-                                  : _expandedSteps.add(key),
+      builder: (context, constraints) {
+        final columnWidth = scaledTimelineMaxWidth(chatTextScale(context));
+        return Stack(
+          children: [
+            // Rows use plain Text (not SelectableText): the area makes them
+            // selectable, and on the web read-only text fields expose no text
+            // to screen readers (or browser tests).
+            RichSelectionArea(
+              child: SuperListView.builder(
+                controller: _scroll,
+                listController: _list,
+                reverse: true,
+                cacheExtent: 800,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: timelineSidePadding,
+                  vertical: 8,
+                ),
+                itemCount: rows.length,
+                findChildIndexCallback: (key) {
+                  if (key is! ValueKey<String>) return null;
+                  final index = rows.indexOfKey(key.value);
+                  return index == null ? null : rows.length - 1 - index;
+                },
+                itemBuilder: (context, index) {
+                  final item = rows[rows.length - 1 - index];
+                  return RepaintBoundary(
+                    key: ValueKey(item.key),
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: columnWidth),
+                        // Rows take the column's full width, as they did the
+                        // list's, so notes and bubbles keep their alignment.
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: LineSelection(
+                            child: buildTimelineItem(
+                              item,
+                              widget.onAction,
+                              onSignIn: widget.onSignIn,
+                              onOpenChat: widget.onOpenChat,
+                              onLoadOlder: widget.onLoadOlder,
+                              editableTurn: editableTurn,
+                              onEditMessage: widget.onEditMessage,
+                              onFork: widget.onFork,
+                              onForkAndDetach: widget.onForkAndDetach,
+                              expandedSteps: _expandedSteps,
+                              onToggleSteps: (key) => setState(
+                                () => _expandedSteps.contains(key)
+                                    ? _expandedSteps.remove(key)
+                                    : _expandedSteps.add(key),
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                );
-              },
-            ),
-          ),
-          ValueListenableBuilder<bool>(
-            valueListenable: _awayFromLatest,
-            builder: (context, away, child) => away
-                ? Positioned(
-                    right: timelineEndInset(constraints.maxWidth),
-                    bottom: 16,
-                    child: child!,
-                  )
-                : const SizedBox.shrink(),
-            child: JumpToLatestButton(
-              onPressed: () => _scroll.animateTo(
-                0,
-                duration: MediaQuery.disableAnimationsOf(context)
-                    ? const Duration(milliseconds: 1)
-                    : const Duration(milliseconds: 250),
-                curve: Curves.easeOut,
+                  );
+                },
               ),
             ),
-          ),
-        ],
-      ),
+            ValueListenableBuilder<bool>(
+              valueListenable: _awayFromLatest,
+              builder: (context, away, child) => away
+                  ? Positioned(
+                      right: timelineEndInset(
+                        constraints.maxWidth,
+                        columnWidth,
+                      ),
+                      bottom: 16,
+                      child: child!,
+                    )
+                  : const SizedBox.shrink(),
+              child: JumpToLatestButton(
+                onPressed: () => _scroll.animateTo(
+                  0,
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? const Duration(milliseconds: 1)
+                      : const Duration(milliseconds: 250),
+                  curve: Curves.easeOut,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
     // One turn needs no rail.
     if (markers.length < 2 && widget.chat.turnsNextCursor == null) return list;
@@ -1928,28 +1932,64 @@ typedef SendMessage = void Function(
   List<MessageAttachment> attachments,
 });
 
-/// The widest the composer gets; it is centred in wider panes (AV-096).
+/// The widest the composer gets at the default font size; it is centred
+/// in wider panes (AV-096).
 const composerMaxWidth = 960.0;
 
-/// The space around the composer's box.
+/// The space around the composer's box. Its horizontal part is what
+/// separates [composerMaxWidth] from [timelineMaxWidth].
 const composerMargin = EdgeInsets.fromLTRB(20, 8, 20, 20);
 
-/// The widest the timeline's rows get: the composer box's width, so the
-/// messages and the composer share one centred column as in the
-/// reference.
+/// The widest the timeline's rows get at the default font size: the
+/// composer box's width, so the messages and the composer share one
+/// centred column as in the reference.
 const timelineMaxWidth = composerMaxWidth - 40;
 
 /// The timeline list's padding on each side.
 const timelineSidePadding = 20.0;
 
+/// How many times larger than [fontSize] [scaler] draws that size.
+/// 1 when [fontSize] is not positive or the scaler leaves the size alone.
+double textScaleFor(TextScaler scaler, double fontSize) {
+  if (fontSize <= 0) return 1;
+  final scaled = scaler.scale(fontSize);
+  if (!scaled.isFinite || scaled <= 0) return 1;
+  return scaled / fontSize;
+}
+
+/// The chat body's text scale in [context]: the app font scale composed
+/// with the platform text scaler.
+double chatTextScale(BuildContext context) {
+  final fontSize = Theme.of(context).textTheme.bodyMedium?.fontSize ?? 13;
+  return textScaleFor(MediaQuery.textScalerOf(context), fontSize);
+}
+
+/// [textScale] when it is a positive finite number, otherwise 1.
+double _columnScale(double textScale) =>
+    textScale.isFinite && textScale > 0 ? textScale : 1;
+
+/// [timelineMaxWidth] grown with [textScale], so a larger font keeps
+/// about the same number of characters on a line.
+double scaledTimelineMaxWidth(double textScale) =>
+    timelineMaxWidth * _columnScale(textScale);
+
+/// [composerMaxWidth] grown so the composer box stays as wide as the
+/// chat column. The margin around the box does not scale.
+double scaledComposerMaxWidth(double textScale) =>
+    scaledTimelineMaxWidth(textScale) + composerMargin.horizontal;
+
 /// How far the timeline's centred column ends from the right of a pane
 /// [paneWidth] wide: the list's padding, plus half the room left over
-/// beside a column at [timelineMaxWidth]. The jump-to-latest button sits
-/// at this inset, so it lines up with the messages and the composer, as
-/// in the reference, rather than with the pane's corner.
-double timelineEndInset(double paneWidth) =>
+/// beside a column [columnWidth] wide (the scaled [timelineMaxWidth]).
+/// The jump-to-latest button sits at this inset, so it lines up with
+/// the messages and the composer, as in the reference, rather than with
+/// the pane's corner.
+double timelineEndInset(
+  double paneWidth, [
+  double columnWidth = timelineMaxWidth,
+]) =>
     timelineSidePadding +
-    math.max(0, paneWidth - 2 * timelineSidePadding - timelineMaxWidth) / 2;
+    math.max(0, paneWidth - 2 * timelineSidePadding - columnWidth) / 2;
 
 /// The follow-up box (AV-080, AV-096): one rounded box with the text at
 /// the top and, along its bottom, "+" (attachments, not supported yet),
@@ -2270,7 +2310,9 @@ class _FollowUpInputState extends State<FollowUpInput> {
     final colors = AppColors.of(context);
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: composerMaxWidth),
+        constraints: BoxConstraints(
+          maxWidth: scaledComposerMaxWidth(chatTextScale(context)),
+        ),
         child: Padding(
           padding: composerMargin,
           child: DecoratedBox(

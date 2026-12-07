@@ -544,7 +544,8 @@ Dart source); `bin/generate.dart` does the file I/O. See
   it; and a "…" menu with the `sessionDetailLines`, a "Details" popover
   with the status, background work, canvases, links and the parallel
   run, and the actions, AV-094), the chat switcher, the "Waiting for
-  you" panel, the reversed timeline that follows new output (AV-066), the
+  you" panel, the reversed timeline that follows new output (AV-066;
+  `scaledTimelineMaxWidth` widens that column with the font size), the
   queued messages and the composer's box (`FollowUpInput`, AV-096,
   which syncs the chat's draft and turns its round send button,
   `ComposerActionButton` in `composer/composer_action_button.dart`,
