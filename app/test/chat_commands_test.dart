@@ -41,6 +41,41 @@ void main() {
       expect(queued['kind'], 'queued');
     });
 
+    test('queues while chat is still inProgress without an activeTurn', () {
+      final busy = idle.copyWith(
+        status: idle.status.withFlag(SessionStatus.inProgress, enabled: true),
+      );
+      expect(shouldQueueMessage(busy), isTrue);
+      final queued = sendMessageActions(
+        busy,
+        text: 'a',
+        id: 'q',
+        now: now,
+      ).single;
+      expect(queued['type'], 'chat/pendingMessageSet');
+      expect(queued['kind'], 'queued');
+    });
+
+    test(
+      'queues behind existing queued messages even when activeTurn is null',
+      () {
+        final withQueued = idle.copyWith(
+          queuedMessages: [
+            PendingMessage(id: 'q1', message: userMessage('first')),
+          ],
+        );
+        expect(shouldQueueMessage(withQueued), isTrue);
+        final queued = sendMessageActions(
+          withQueued,
+          text: 'second',
+          id: 'q2',
+          now: now,
+        ).single;
+        expect(queued['type'], 'chat/pendingMessageSet');
+        expect(queued['kind'], 'queued');
+      },
+    );
+
     test('send now stops the running turn and starts the message', () {
       final actions = sendMessageActions(
         active,

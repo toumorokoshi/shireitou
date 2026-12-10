@@ -1,3 +1,22 @@
+## 2026-12-10: Queue follow-ups whenever the chat is busy or has queued messages (AV-080)
+
+`sendMessageActionsForMessage` (`app/lib/src/session_detail/chat_commands.dart`)
+previously checked only `chat.activeTurn != null` before deciding whether to
+queue a follow-up (`chat/pendingMessageSet`) or start a turn immediately
+(`chat/turnStarted`). When a host (such as `pi-agent-host-protocol`) was still
+in progress without an `activeTurn`, or already had queued messages waiting to
+run, dispatching `chat/turnStarted` raced with pi's turn lifecycle and caused
+pi to reject the prompt with `"Agent is already processing. Specify
+streamingBehavior ('steer' or 'followUp') to queue the message."`
+
+- **Centralize the queueing check in `shouldQueueMessage(ChatState)`.**
+  A regular follow-up (when `sendNow` is false) is now queued whenever
+  `chat.activeTurn != null`, `chat.status.isInProgress`, or
+  `chat.queuedMessages` is non-empty. `FollowUpInput.working` in
+  `SessionDetailView` uses the same helper so the composer shows "Queue"
+  whenever a follow-up will be queued, while still only showing Stop when an
+  active turn exists.
+
 ## 2026-12-07: Chat column width follows the font size
 
 A larger font used to wrap the chat sooner, because the timeline's

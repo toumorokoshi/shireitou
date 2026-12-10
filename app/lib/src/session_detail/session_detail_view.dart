@@ -893,7 +893,7 @@ class _SessionDetailViewState extends ConsumerState<SessionDetailView> {
                         key: ValueKey(chatUri),
                         focusRequests: _composerFocus,
                         dictation: ref.watch(dictationProvider),
-                        working: chat.activeTurn != null,
+                        working: shouldQueueMessage(chat),
                         hintText: composerPlaceholder(
                           agent: provider == null
                               ? null

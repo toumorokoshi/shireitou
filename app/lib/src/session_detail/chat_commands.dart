@@ -28,10 +28,22 @@ List<JsonMap> sendMessageActions(
   sendNow: sendNow,
 );
 
+/// Whether a regular follow-up message should be queued rather than
+/// starting a new turn immediately.
+///
+/// True while a turn is active, the chat still reports `inProgress`
+/// (for example while the host is finishing or unwinding a turn), or
+/// earlier queued messages are already waiting to run.
+bool shouldQueueMessage(ChatState chat) =>
+    chat.activeTurn != null ||
+    chat.status.isInProgress ||
+    (chat.queuedMessages?.isNotEmpty ?? false);
+
 /// The actions that send [message] (AV-080).
 ///
-/// With no turn running they start a turn. While a turn runs they queue
-/// the message, or with [sendNow] stop the turn and start one with it
+/// With no turn running they start a turn. While a turn runs (or the chat
+/// is still in progress or has queued messages waiting) they queue the
+/// message, or with [sendNow] stop the turn and start one with it
 /// (see [runNowActions]). [id] is the new turn or pending-message ID.
 List<JsonMap> sendMessageActionsForMessage(
   ChatState chat, {
@@ -40,7 +52,7 @@ List<JsonMap> sendMessageActionsForMessage(
   required DateTime now,
   bool sendNow = false,
 }) {
-  if (chat.activeTurn != null && !sendNow) {
+  if (shouldQueueMessage(chat) && !sendNow) {
     return [
       ChatPendingMessageSetAction(
         kind: PendingMessageKind.queued,
