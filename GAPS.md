@@ -852,6 +852,13 @@ AppImage and the release workflow (see
   destination) is not offered.
 - While the host creates the chat there is no progress indicator; the
   view switches to it when `session/chatAdded` arrives.
+- Renaming a forked or secondary chat in `ChatSwitcher` (double-click,
+  right-click or long-press) stores the title override on this device
+  only (`PrefsStore`, `chat_titles`): AHP 1.0.0 has no client-sent
+  action to rename an individual chat (`session/titleChanged` renames the
+  session), so other clients do not see the custom name, and detaching a
+  renamed fork into a new session (`moveChat` with `newSession`) does not
+  carry the custom name over to the new session's title.
 
 ## Tool call timings (AV-077, AHP-032)
 

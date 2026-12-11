@@ -43,6 +43,8 @@ import '../files/open_file_store.dart';
 import '../files/skill_links.dart';
 import '../terminal/terminal_panel.dart';
 import 'chat_commands.dart';
+import 'chat_titles.dart';
+import 'chat_titles_store.dart';
 import 'client_queued_messages.dart';
 import '../composer/completion_cache.dart';
 import '../composer/completion_popup.dart';
@@ -459,6 +461,23 @@ class _SessionDetailViewState extends ConsumerState<SessionDetailView> {
     }
   }
 
+  /// Renames a chat locally on this device (AHP 1.0.0 has no client-sent
+  /// chat title action).
+  Future<void> _renameChat(String chat, String currentTitle) async {
+    final typed = await showRenameDialog(
+      context,
+      currentTitle,
+      dialogTitle: 'Rename chat',
+    );
+    if (!mounted || typed == null) return;
+    final next = normalizedChatTitle(currentTitle, typed);
+    if (next == null) return;
+    await ref.read(chatTitlesProvider.notifier).rename((
+      host: context.host,
+      chat: chat,
+    ), next);
+  }
+
   /// Picks a new folder on the host and replaces the session's primary
   /// working directory (`session/workingDirectoryReplaced`).
   Future<void> _moveFolder(String currentUri) async {
@@ -641,7 +660,13 @@ class _SessionDetailViewState extends ConsumerState<SessionDetailView> {
       ),
     );
     final sessionState = missing ? null : (liveSessionState ?? cached?.session);
-    final chats = switchableChats(sessionState);
+    final chatTitles = ref.watch(chatTitlesProvider);
+    final chats = [
+      for (final c in switchableChats(sessionState))
+        c.copyWith(
+          title: displayChatTitle(c, host: context.host, overrides: chatTitles),
+        ),
+    ];
     // A fork opens once the session lists it.
     if (_forkedChat case final forked?
         when chats.any((c) => c.resource == forked)) {
@@ -796,6 +821,7 @@ class _SessionDetailViewState extends ConsumerState<SessionDetailView> {
                 chats: chats,
                 selected: chatUri,
                 onSelect: _selectChat,
+                onRename: _renameChat,
                 onMove:
                     supports(ProtocolFeature.moveChat) && sessionState != null
                     ? (chat, delta) => _moveChat(sessionState, chat, delta)

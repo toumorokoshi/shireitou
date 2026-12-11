@@ -1,3 +1,27 @@
+## 2026-12-10: Rename forked and secondary chats from the chat switcher (AV-069)
+
+Users could rename a session (`session/titleChanged`, AV-073) but had no
+way to rename a forked chat (or any chat chip) in `ChatSwitcher`
+(`app/lib/src/session_detail/chat_switcher.dart`).
+
+- **Stored locally per device (`chat_titles.dart`, `chat_titles_store.dart`).**
+  AHP 1.0.0 has no client-dispatchable action to rename an individual chat
+  (`session/chatUpdated` is server-emitted and rejected from clients, and
+  `session/titleChanged` renames the whole session). Following the same
+  pattern as `pinned_sessions.dart`, `ChatTitles` persists `{host, chat}`
+  title overrides in `PrefsStore` under `chat_titles`, and
+  `SessionDetailView` applies `displayChatTitle` to the chips passed to
+  `ChatSwitcher`.
+- **Double-click without delaying single-click, plus right-click/long-press menu.**
+  Wrapping `ChoiceChip` in `GestureDetector(onDoubleTap: ...)` would make
+  Flutter's gesture arena wait `kDoubleTapTimeout` (300 ms) before firing
+  single-tap selection. Instead, `_ChatChip` arms a `kDoubleTapTimeout`
+  timer on `onSelected` so the first click selects immediately and a second
+  click within the window opens `showRenameDialog` (`dialogTitle: 'Rename
+chat'`). Right-clicking (`onSecondaryTapUp`) or long-pressing
+  (`onLongPressStart`) opens a context menu with `Rename…` (and move/detach
+  actions for movable chats).
+
 ## 2026-12-10: Queue follow-ups whenever the chat is busy or has queued messages (AV-080)
 
 `sendMessageActionsForMessage` (`app/lib/src/session_detail/chat_commands.dart`)

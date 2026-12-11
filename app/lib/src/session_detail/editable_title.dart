@@ -141,18 +141,23 @@ class _EditableTitleState extends State<EditableTitle> {
   }
 }
 
-/// Asks for a new title for the session titled [current]; null when
+/// Asks for a new title for the item titled [current]; null when
 /// cancelled.
-Future<String?> showRenameDialog(BuildContext context, String current) =>
-    showDialog<String>(
-      context: context,
-      builder: (context) => _RenameDialog(current: current),
-    );
+Future<String?> showRenameDialog(
+  BuildContext context,
+  String current, {
+  String dialogTitle = 'Rename session',
+}) => showDialog<String>(
+  context: context,
+  builder: (context) =>
+      _RenameDialog(current: current, dialogTitle: dialogTitle),
+);
 
 class _RenameDialog extends StatefulWidget {
-  const _RenameDialog({required this.current});
+  const _RenameDialog({required this.current, required this.dialogTitle});
 
   final String current;
+  final String dialogTitle;
 
   @override
   State<_RenameDialog> createState() => _RenameDialogState();
@@ -175,7 +180,7 @@ class _RenameDialogState extends State<_RenameDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Rename session'),
+    title: Text(widget.dialogTitle),
     content: TextField(
       controller: _controller,
       autofocus: true,
