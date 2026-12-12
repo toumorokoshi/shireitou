@@ -657,8 +657,13 @@ class _NewSessionViewState extends ConsumerState<NewSessionView> {
               token: token,
               commands: commands,
             ),
-            onSend: (text, {required sendNow, model, attachments = const []}) =>
-                _start(text, model, attachments),
+            onSend: (
+              text, {
+              required sendNow,
+              steer = false,
+              model,
+              attachments = const [],
+            }) => _start(text, model, attachments),
           ),
         ),
       ],

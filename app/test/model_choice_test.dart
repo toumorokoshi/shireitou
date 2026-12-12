@@ -393,7 +393,13 @@ void main() {
               working: false,
               models: const [_modelA],
               initialModel: const ModelSelection(id: 'nonexistent/model'),
-              onSend: (_, {required sendNow, model, attachments = const []}) {},
+              onSend: (
+                _, {
+                required sendNow,
+                steer = false,
+                model,
+                attachments = const [],
+              }) {},
             ),
           ),
         ),

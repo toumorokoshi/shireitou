@@ -23,6 +23,7 @@ Future<List<JsonMap>> _pump(
   Listenable? editNewestRequests,
   VoidCallback? onEditorClosed,
   ValueChanged<PendingMessage>? onSendNow,
+  ValueChanged<PendingMessage>? onSteer,
   void Function(String id, String text)? onEditClientQueued,
   ValueChanged<String>? onRemoveClientQueued,
   void Function(int from, int to)? onReorderClientQueued,
@@ -35,6 +36,7 @@ Future<List<JsonMap>> _pump(
           pending: pending,
           onAction: dispatched.add,
           onSendNow: onSendNow,
+          onSteer: onSteer,
           onEditClientQueued: onEditClientQueued,
           onRemoveClientQueued: onRemoveClientQueued,
           onReorderClientQueued: onReorderClientQueued,
@@ -164,6 +166,31 @@ void main() {
   testWidgets('no "Send now" without a handler', (tester) async {
     await _pump(tester, _both);
     expect(find.byTooltip('Send now'), findsNothing);
+  });
+
+  testWidgets('"Steer" in the menu promotes a queued message', (tester) async {
+    final steered = <String>[];
+    await _pump(tester, [
+      PendingMessageItem(
+        PendingMessageKind.steering,
+        PendingMessage(id: 's', message: userMessage('steer')),
+      ),
+      ..._both,
+    ], onSteer: (message) => steered.add(message.id));
+
+    // Steering item does not offer "Steer".
+    await tester.tap(find.byTooltip('Message actions').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Steer'), findsNothing);
+    await tester.tapAt(Offset.zero);
+    await tester.pumpAndSettle();
+
+    // Queued item offers "Steer".
+    await tester.tap(find.byTooltip('Message actions').at(1));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Steer'));
+    await tester.pumpAndSettle();
+    expect(steered, ['q1']);
   });
 
   testWidgets('a message the host sends while it is edited closes the editor', (

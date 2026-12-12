@@ -35,6 +35,7 @@ class ClientQueuedMessage {
     required this.chat,
     required this.message,
     this.sendNow = false,
+    this.steer = false,
   });
 
   /// Unique ID for the turn or pending message once sent.
@@ -48,6 +49,9 @@ class ClientQueuedMessage {
 
   /// Whether the user asked to stop a running turn and send immediately.
   final bool sendNow;
+
+  /// Whether the user asked to steer the running turn at the next step.
+  final bool steer;
 }
 
 /// Prefs key for [host]'s persisted locally queued messages.
@@ -63,6 +67,7 @@ String encodeClientQueuedMessages(List<ClientQueuedMessage> queue) =>
           'chat': m.chat,
           'message': m.message.toJson(),
           'sendNow': m.sendNow,
+          if (m.steer) 'steer': true,
         },
     ]);
 
@@ -87,6 +92,7 @@ List<ClientQueuedMessage> decodeClientQueuedMessages(String? raw) {
             chat: chat,
             message: Message.fromJson(Map<String, Object?>.from(msgRaw)),
             sendNow: entry['sendNow'] == true,
+            steer: entry['steer'] == true,
           ),
         );
       } on Object {
@@ -404,6 +410,7 @@ class ClientQueuedMessagesNotifier extends Notifier<List<ClientQueuedMessage>> {
         id: item.id,
         now: clock.now(),
         sendNow: item.sendNow,
+        steer: item.steer,
       );
       try {
         for (final action in actions) {

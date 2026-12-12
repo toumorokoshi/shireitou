@@ -1,3 +1,24 @@
+## 2026-12-12: Send a message as a steer in addition to queueing (AV-080, AV-081)
+
+While a turn is running, the composer previously offered only **Queue**
+(`Enter` / round send button) and **Send now** (`Cmd/Ctrl+Enter` / zap
+button, which cancels the running turn and starts a new one). AHP 1.0.0
+also supports `chat/pendingMessageSet` with `kind: steering` (injected into
+the running turn at the agent's next step), which `PendingMessagesPanel`
+already rendered and edited, but the client had no UI to send.
+
+- **Steer action in `FollowUpInput` (`session_detail_view.dart`, `chat_commands.dart`).**
+  `SendMessage`, `sendMessageActions`, `sendMessageActionsForMessage`, and
+  `ClientQueuedMessage` now accept `steer: bool = false`. While working and
+  the box has text, `_sendButtons` shows a muted **Steer** icon button
+  (`AppIcons.steer` / `Codicons.compass`) beside **Send now**, and
+  `Alt+Enter` triggers it from the keyboard. When idle, `steer` starts a
+  turn immediately via `runNowActions`, matching `sendNow`.
+- **Promote a queued message to steer (`pending_messages.dart`, `chat_commands.dart`).**
+  `steerQueuedActions` removes a queued message from the queue and sets it
+  as `PendingMessageKind.steering`, exposed via the **Steer** item in the
+  queued message's `…` menu.
+
 ## 2026-12-12: Show full multi-line text in queued messages (AV-081)
 
 `_PendingRow` (`app/lib/src/session_detail/pending_messages.dart`) previously

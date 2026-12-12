@@ -113,6 +113,9 @@ abstract final class AppIcons {
   /// Sends the message now, stopping the running turn.
   static const IconData sendNow = Codicons.zap;
 
+  /// Steers the running turn at the agent's next step.
+  static const IconData steer = Codicons.compass;
+
   /// Starts dictation into the composer (AV-047).
   static const IconData dictate = Codicons.mic;
 

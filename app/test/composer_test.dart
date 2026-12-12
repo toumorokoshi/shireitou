@@ -53,7 +53,8 @@ const _mode = ConfigField(
 
 /// What a [FollowUpInput] reported.
 class _Calls {
-  final sent = <({String text, bool sendNow, ModelSelection? model})>[];
+  final sent =
+      <({String text, bool sendNow, bool steer, ModelSelection? model})>[];
   final settings = <(String, Object?)>[];
   var stops = 0;
 }
@@ -85,8 +86,19 @@ Future<_Calls> _pump(
             onSessionSettingChanged: (id, value) =>
                 calls.settings.add((id, value)),
             onStop: () => calls.stops++,
-            onSend: (text, {required sendNow, model, attachments = const []}) =>
-                calls.sent.add((text: text, sendNow: sendNow, model: model)),
+            onSend:
+                (
+                  text, {
+                  required sendNow,
+                  steer = false,
+                  model,
+                  attachments = const [],
+                }) => calls.sent.add((
+                  text: text,
+                  sendNow: sendNow,
+                  steer: steer,
+                  model: model,
+                )),
           ),
         ),
       ),
@@ -245,12 +257,39 @@ void main() {
     await tester.enterText(find.byType(TextField), 'Also this');
     await tester.pump();
     expect(find.byTooltip('Stop'), findsNothing);
+    expect(find.byTooltip('Steer'), findsOneWidget);
+    expect(find.byTooltip('Send now'), findsOneWidget);
     expect(find.byTooltip('Queue'), findsOneWidget);
+    await tester.tap(find.byTooltip('Steer'));
+    await tester.pump();
+    expect(calls.sent.single.text, 'Also this');
+    expect(calls.sent.single.steer, isTrue);
+    expect(calls.sent.single.sendNow, isFalse);
+
+    await tester.enterText(find.byType(TextField), 'Urgent');
+    await tester.pump();
     await tester.tap(find.byTooltip('Send now'));
     await tester.pump();
-    expect(calls.sent.single.sendNow, isTrue);
+    expect(calls.sent[1].sendNow, isTrue);
+    expect(calls.sent[1].steer, isFalse);
     // Sent, so the box is empty and stops again.
     expect(find.byTooltip('Stop'), findsOneWidget);
+  });
+
+  testWidgets('Alt+Enter steers while working', (tester) async {
+    final calls = await _pump(tester, working: true);
+    await tester.tap(find.byType(TextField));
+    await tester.enterText(find.byType(TextField), 'Steer via key');
+    await tester.pump();
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.pump();
+
+    expect(calls.sent.single.text, 'Steer via key');
+    expect(calls.sent.single.steer, isTrue);
+    expect(calls.sent.single.sendNow, isFalse);
   });
 
   group('↑ and ↓ (AV-087)', () {

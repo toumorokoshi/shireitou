@@ -148,6 +148,40 @@ void main() {
       expect(connection.dispatched[1].$2['turnId'], 'm1');
     });
 
+    test('honors steer when flushing onto a busy chat', () {
+      final connection = FakeHostConnection(
+        const HostState(status: ConnectionStatus.reconnecting),
+      );
+      final container = ProviderContainer(
+        overrides: hostOverrides(connection: connection),
+      );
+      addTearDown(container.dispose);
+
+      container.read(clientQueuedMessagesProvider(testHost.key));
+      container
+          .read(clientQueuedMessagesProvider(testHost.key).notifier)
+          .enqueue(
+            ClientQueuedMessage(
+              id: 'm1',
+              chat: 'ahp-chat:/1',
+              message: userMessage('redirect'),
+              steer: true,
+            ),
+          );
+
+      final busy = chatFixture();
+      connection.emit(
+        HostState(
+          status: ConnectionStatus.connected,
+          chatChannels: {'ahp-chat:/1': ChannelMirror.snapshot(busy)},
+        ),
+      );
+
+      expect(connection.dispatched.single.$2['type'], 'chat/pendingMessageSet');
+      expect(connection.dispatched.single.$2['kind'], 'steering');
+      expect(connection.dispatched.single.$2['id'], 'm1');
+    });
+
     test('keeps unsent messages if connection drops mid-flush', () {
       final connection = _DroppingFakeHostConnection(
         const HostState(status: ConnectionStatus.reconnecting),

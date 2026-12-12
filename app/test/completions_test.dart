@@ -90,8 +90,14 @@ Future<List<_Sent>> _pumpInput(
                   token: token,
                   commands: _commands,
                 ),
-            onSend: (text, {required sendNow, model, attachments = const []}) =>
-                sent.add((
+            onSend:
+                (
+                  text, {
+                  required sendNow,
+                  steer = false,
+                  model,
+                  attachments = const [],
+                }) => sent.add((
                   text: text,
                   sendNow: sendNow,
                   attachments: attachments,

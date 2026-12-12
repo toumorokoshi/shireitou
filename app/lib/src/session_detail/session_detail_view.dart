@@ -888,6 +888,15 @@ class _SessionDetailViewState extends ConsumerState<SessionDetailView> {
                                   now: DateTime.now(),
                                 ),
                               ),
+                        onSteer: chat == null || readOnly
+                            ? null
+                            : (queued) => _dispatchAll(
+                                chatUri!,
+                                steerQueuedActions(
+                                  queued,
+                                  id: const Uuid().v4(),
+                                ),
+                              ),
                         onEditClientQueued: (id, text) => ref
                             .read(
                               clientQueuedMessagesProvider(context.host)
@@ -1002,6 +1011,7 @@ class _SessionDetailViewState extends ConsumerState<SessionDetailView> {
                             (
                               text, {
                               required sendNow,
+                              steer = false,
                               model,
                               attachments = const [],
                             }) {
@@ -1024,6 +1034,7 @@ class _SessionDetailViewState extends ConsumerState<SessionDetailView> {
                                           attachments: attachments,
                                         ),
                                         sendNow: sendNow,
+                                        steer: steer,
                                       ),
                                     );
                                 return;
@@ -1036,6 +1047,7 @@ class _SessionDetailViewState extends ConsumerState<SessionDetailView> {
                                   id: const Uuid().v4(),
                                   now: DateTime.now(),
                                   sendNow: sendNow,
+                                  steer: steer,
                                   model: model,
                                   attachments: attachments,
                                 ),
@@ -1950,10 +1962,12 @@ class _TimelineState extends ConsumerState<_Timeline> {
 
 /// Sends [text] with [model] (null for the host's default) and the
 /// [attachments] of accepted completions; [sendNow] asks to stop the
-/// running turn and send it at once rather than queue it.
+/// running turn and send it at once rather than queue it, and [steer]
+/// sets it as the steering message for the agent's next step.
 typedef SendMessage = void Function(
   String text, {
   required bool sendNow,
+  bool steer,
   ModelSelection? model,
   List<MessageAttachment> attachments,
 });
@@ -2250,7 +2264,9 @@ class _FollowUpInputState extends State<FollowUpInput> {
       if (event is! KeyDownEvent || keyboard.isShiftPressed) {
         return KeyEventResult.ignored;
       }
-      _send(sendNow: keyboard.isMetaPressed || keyboard.isControlPressed);
+      final sendNow = keyboard.isMetaPressed || keyboard.isControlPressed;
+      final steer = !sendNow && keyboard.isAltPressed;
+      _send(sendNow: sendNow, steer: steer);
       return KeyEventResult.handled;
     }
     final handled =
@@ -2311,12 +2327,13 @@ class _FollowUpInputState extends State<FollowUpInput> {
     selection: TextSelection.collapsed(offset: text.length),
   );
 
-  void _send({required bool sendNow}) {
+  void _send({required bool sendNow, bool steer = false}) {
     final text = _text.text.trim();
     if (text.isEmpty) return;
     widget.onSend(
       text,
       sendNow: sendNow,
+      steer: steer,
       model: _model,
       attachments: acceptedAttachments(_accepted, text),
     );
@@ -2409,9 +2426,9 @@ class _FollowUpInputState extends State<FollowUpInput> {
     );
   }
 
-  /// The round send arrow; while the agent works, "Queue" with "Send now"
-  /// beside it for typed text, or the round stop square when the box is
-  /// empty.
+  /// The round send arrow; while the agent works, "Queue" with "Steer"
+  /// and "Send now" beside it for typed text, or the round stop square
+  /// when the box is empty.
   Widget _sendButtons() {
     final empty = _text.text.trim().isEmpty;
     final stop = widget.onStop;
@@ -2421,7 +2438,15 @@ class _FollowUpInputState extends State<FollowUpInput> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (widget.working && !empty)
+          if (widget.working && !empty) ...[
+            IconButton(
+              tooltip: 'Steer',
+              iconSize: 16,
+              visualDensity: VisualDensity.compact,
+              color: AppColors.of(context).mutedText,
+              icon: const Icon(AppIcons.steer),
+              onPressed: () => _send(sendNow: false, steer: true),
+            ),
             IconButton(
               tooltip: 'Send now',
               iconSize: 16,
@@ -2430,6 +2455,7 @@ class _FollowUpInputState extends State<FollowUpInput> {
               icon: const Icon(AppIcons.sendNow),
               onPressed: () => _send(sendNow: true),
             ),
+          ],
           if (showStop)
             ComposerActionButton(
               tooltip: 'Stop',

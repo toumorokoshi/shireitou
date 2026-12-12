@@ -20,6 +20,7 @@ class PendingMessagesPanel extends StatefulWidget {
     required this.pending,
     required this.onAction,
     this.onSendNow,
+    this.onSteer,
     this.onEditClientQueued,
     this.onRemoveClientQueued,
     this.onReorderClientQueued,
@@ -36,6 +37,10 @@ class PendingMessagesPanel extends StatefulWidget {
   /// Sends a queued message now, stopping the running turn (see
   /// `sendQueuedNowActions`); null hides the "Send now" buttons.
   final ValueChanged<PendingMessage>? onSendNow;
+
+  /// Promotes a queued message to the steering message (see
+  /// `steerQueuedActions`); null hides the "Steer" menu item.
+  final ValueChanged<PendingMessage>? onSteer;
 
   /// Updates the text of a client-side queued message.
   final void Function(String id, String text)? onEditClientQueued;
@@ -153,19 +158,22 @@ class _PendingMessagesPanelState extends State<PendingMessagesPanel> {
   Widget _row(PendingMessageItem item, {Key? key, int? position}) {
     final id = item.pending.id;
     final sendNow = widget.onSendNow;
+    final steer = widget.onSteer;
     final clientQueued = item.clientQueued;
+    final isServerQueued =
+        item.kind == PendingMessageKind.queued && !clientQueued;
     final count = clientQueued ? _clientQueued.length : _serverQueued.length;
     return _PendingRow(
       key: key,
       item: item,
       onAction: widget.onAction,
       onRemoveClientQueued: widget.onRemoveClientQueued,
-      onSendNow:
-          sendNow == null ||
-              item.kind != PendingMessageKind.queued ||
-              clientQueued
+      onSendNow: sendNow == null || !isServerQueued
           ? null
           : () => sendNow(item.pending),
+      onSteer: steer == null || !isServerQueued
+          ? null
+          : () => steer(item.pending),
       position: position,
       count: count,
       onMove: clientQueued ? _moveClient : _moveServer,
@@ -247,6 +255,7 @@ class _PendingRow extends StatelessWidget {
     required this.onSave,
     required this.onCancel,
     this.onSendNow,
+    this.onSteer,
     this.onRemoveClientQueued,
   });
 
@@ -262,6 +271,10 @@ class _PendingRow extends StatelessWidget {
   /// Sends the queued message now, stopping the running turn; null for
   /// the steering message.
   final VoidCallback? onSendNow;
+
+  /// Promotes the queued message to the steering message; null for the
+  /// steering message.
+  final VoidCallback? onSteer;
 
   /// Index in the queue, or null for the steering message.
   final int? position;
@@ -353,6 +366,8 @@ class _PendingRow extends StatelessWidget {
           onSelected: (action) => action(),
           itemBuilder: (context) => [
             PopupMenuItem(value: onEdit, child: const Text('Edit')),
+            if (onSteer case final steer?)
+              PopupMenuItem(value: steer, child: const Text('Steer')),
             if (sendNow != null)
               PopupMenuItem(value: sendNow, child: const Text('Send now')),
             if (position != null && position > 0)

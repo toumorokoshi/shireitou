@@ -9,8 +9,9 @@ import 'package:ahp_client/ahp_client.dart';
 /// The actions that send [text] (AV-080).
 ///
 /// With no turn running they start a turn. While a turn runs they queue
-/// the message, or with [sendNow] stop the turn and start one with it
-/// (see [runNowActions]). [id] is the new turn or pending-message ID;
+/// the message, with [steer] set it as the steering message for the next
+/// step, or with [sendNow] stop the turn and start one with it (see
+/// [runNowActions]). [id] is the new turn or pending-message ID;
 /// [attachments] go with the message (accepted completions, AV-044).
 List<JsonMap> sendMessageActions(
   ChatState chat, {
@@ -18,6 +19,7 @@ List<JsonMap> sendMessageActions(
   required String id,
   required DateTime now,
   bool sendNow = false,
+  bool steer = false,
   ModelSelection? model,
   List<MessageAttachment>? attachments,
 }) => sendMessageActionsForMessage(
@@ -26,6 +28,7 @@ List<JsonMap> sendMessageActions(
   id: id,
   now: now,
   sendNow: sendNow,
+  steer: steer,
 );
 
 /// Whether a regular follow-up message should be queued rather than
@@ -43,19 +46,21 @@ bool shouldQueueMessage(ChatState chat) =>
 ///
 /// With no turn running they start a turn. While a turn runs (or the chat
 /// is still in progress or has queued messages waiting) they queue the
-/// message, or with [sendNow] stop the turn and start one with it
-/// (see [runNowActions]). [id] is the new turn or pending-message ID.
+/// message, with [steer] set it as the steering message for the next
+/// step, or with [sendNow] stop the turn and start one with it (see
+/// [runNowActions]). [id] is the new turn or pending-message ID.
 List<JsonMap> sendMessageActionsForMessage(
   ChatState chat, {
   required Message message,
   required String id,
   required DateTime now,
   bool sendNow = false,
+  bool steer = false,
 }) {
   if (shouldQueueMessage(chat) && !sendNow) {
     return [
       ChatPendingMessageSetAction(
-        kind: PendingMessageKind.queued,
+        kind: steer ? PendingMessageKind.steering : PendingMessageKind.queued,
         id: id,
         message: message,
       ).toJson(),
@@ -419,6 +424,21 @@ List<JsonMap> sendQueuedNowActions(
 }) => [
   removePendingAction(PendingMessageKind.queued, pending.id),
   ...runNowActions(chat, pending.message, id: id, now: now),
+];
+
+/// The actions that promote queued [pending] to the steering message for
+/// the next step (AV-081): remove it from the queue and set it as
+/// `steering` with [id], keeping its text, model and attachments.
+List<JsonMap> steerQueuedActions(
+  PendingMessage pending, {
+  required String id,
+}) => [
+  removePendingAction(PendingMessageKind.queued, pending.id),
+  ChatPendingMessageSetAction(
+    kind: PendingMessageKind.steering,
+    id: id,
+    message: pending.message,
+  ).toJson(),
 ];
 
 /// The action that saves an inline edit of [pending] as [text] (AV-081):

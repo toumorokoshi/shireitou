@@ -633,7 +633,8 @@ Dart source); `bin/generate.dart` does the file I/O. See
   panel (AV-081; clicking a message opens an inline editor, saved with
   the pure `savePendingEditAction`; "Send now" on a queued message
   dispatches the pure `sendQueuedNowActions`, which stops the running turn
-  and starts the message; ↑ in the empty composer opens the
+  and starts the message, and "Steer" dispatches `steerQueuedActions` to
+  promote it to the steering message; ↑ in the empty composer opens the
   newest message through `editNewestRequests`, AV-087) and the session
   details page. `client_queued_messages.dart` holds messages sent while
   the host is disconnected (`clientQueuedMessagesProvider` per host,

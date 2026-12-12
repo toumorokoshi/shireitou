@@ -105,6 +105,34 @@ void main() {
       );
       expect([for (final a in actions) a['type']], ['chat/turnStarted']);
     });
+
+    test('steers while a turn runs', () {
+      final steered = sendMessageActions(
+        active,
+        text: 'course correct',
+        id: 'st',
+        now: now,
+        steer: true,
+      ).single;
+      expect(steered['type'], 'chat/pendingMessageSet');
+      expect(steered['kind'], 'steering');
+      expect(steered['id'], 'st');
+      expect(steered['message'], {
+        'text': 'course correct',
+        'origin': {'kind': 'user'},
+      });
+    });
+
+    test('steer with no turn running starts a turn immediately', () {
+      final actions = sendMessageActions(
+        idle,
+        text: 'a',
+        id: 's',
+        now: now,
+        steer: true,
+      );
+      expect([for (final a in actions) a['type']], ['chat/turnStarted']);
+    });
   });
 
   group('editing the latest message (AV-088)', () {
@@ -237,6 +265,25 @@ void main() {
       expect(chat.activeTurn?.message.text, 'first');
       expect(chat.queuedMessages, [second]);
       expect(chat.steeringMessage, isNull);
+    });
+  });
+
+  group('steerQueuedActions', () {
+    final queued = PendingMessage(
+      id: 'q1',
+      message: userMessage('first', model: const ModelSelection(id: 'm')),
+    );
+    final second = PendingMessage(id: 'q2', message: userMessage('second'));
+
+    test('removes from queue and sets as steering message', () {
+      final chat = steerQueuedActions(
+        queued,
+        id: 's1',
+      ).fold(active.copyWith(queuedMessages: [queued, second]), reduceChatJson);
+      expect(chat.queuedMessages, [second]);
+      expect(chat.steeringMessage?.id, 's1');
+      expect(chat.steeringMessage?.message.text, 'first');
+      expect(chat.steeringMessage?.message.model?.id, 'm');
     });
   });
 

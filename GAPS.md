@@ -83,9 +83,9 @@ AppImage and the release workflow (see
   Chips scroll sideways in a narrow pane rather than wrapping. The
   new-session draft's folder is a borderless text field with Browse
   and recent-folder buttons beside the host and agent chips, not a
-  chip of its own. The tooltips name the action ("Send", "Queue",
+  chip of its own. The tooltips name the action ("Send", "Queue", "Steer",
   "Send now", "Stop") without the shortcut; the placeholder no longer
-  explains Enter and Cmd/Ctrl+Enter (README and AV-080 do).
+  explains Enter, Alt+Enter and Cmd/Ctrl+Enter (README and AV-080 do).
   Pasting rich text (Google Docs, web pages) into the composer converts
   HTML to Markdown, preserving bullets and structure (AV-079);
   Shift+Cmd/Ctrl+V pastes plain text. Pasting complex nested tables with

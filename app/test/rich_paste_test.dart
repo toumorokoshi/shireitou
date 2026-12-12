@@ -112,6 +112,7 @@ void main() {
               onSend: (
                 text, {
                 required sendNow,
+                steer = false,
                 model,
                 attachments = const [],
               }) {},
@@ -159,6 +160,7 @@ void main() {
                 onSend: (
                   text, {
                   required sendNow,
+                  steer = false,
                   model,
                   attachments = const [],
                 }) {},

@@ -115,8 +115,13 @@ Future<List<String>> _pump(
             working: false,
             dictation: dictation,
             controller: controller,
-            onSend: (text, {required sendNow, model, attachments = const []}) =>
-                sent.add(text),
+            onSend: (
+              text, {
+              required sendNow,
+              steer = false,
+              model,
+              attachments = const [],
+            }) => sent.add(text),
           ),
         ),
       ),
