@@ -330,11 +330,7 @@ class _PendingRow extends StatelessWidget {
                     child: icon,
                   )
                 : icon,
-            title: Text(
-              item.pending.message.text,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
+            title: Text(item.pending.message.text),
             subtitle: Text(
               steering
                   ? 'Steering (next step)'

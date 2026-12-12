@@ -1,3 +1,16 @@
+## 2026-12-12: Show full multi-line text in queued messages (AV-081)
+
+`_PendingRow` (`app/lib/src/session_detail/pending_messages.dart`) previously
+capped queued and steering message titles with `maxLines: 2` and
+`overflow: TextOverflow.ellipsis`, hiding everything past the second line
+unless the user opened the inline editor.
+
+- **Remove the 2-line cap on `_PendingRow`'s `title`.** `PendingMessagesPanel`
+  already wraps its `ListView` in `ConstrainedBox(constraints: BoxConstraints(maxHeight: 220))`,
+  so removing `maxLines` and `overflow` lets multi-line queued messages render
+  all their lines and scroll within the panel without pushing the composer
+  off-screen.
+
 ## 2026-12-10: Rename forked and secondary chats from the chat switcher (AV-069)
 
 Users could rename a session (`session/titleChanged`, AV-073) but had no

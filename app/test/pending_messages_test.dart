@@ -239,4 +239,23 @@ void main() {
       expect(actions, isEmpty);
     },
   );
+
+  testWidgets('multi-line queued messages show all lines and scroll', (
+    tester,
+  ) async {
+    final multiline = [for (var i = 1; i <= 12; i++) 'line $i'].join('\n');
+    await _pump(tester, [_queued('q1', multiline)]);
+
+    final text = tester.widget<Text>(find.text(multiline));
+    expect(text.maxLines, isNull);
+    expect(text.overflow, isNull);
+
+    // The panel is capped at 220 px and scrolls to reveal later lines.
+    final panelBox = tester.getSize(find.byType(PendingMessagesPanel));
+    expect(panelBox.height, lessThanOrEqualTo(220));
+    final scrollable = tester.state<ScrollableState>(
+      find.byType(Scrollable).first,
+    );
+    expect(scrollable.position.maxScrollExtent, greaterThan(0));
+  });
 }
