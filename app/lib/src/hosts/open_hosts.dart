@@ -298,7 +298,7 @@ final hostInfosProvider = Provider<List<HostInfo>>((ref) {
               s.serverInfo?.name,
               s.error,
               s.protocolVersion,
-              s.latencyMs,
+              isHighLatencyMs(s.latencyMs) ? s.latencyMs : null,
             ),
           ),
         );
@@ -348,18 +348,25 @@ class HostSession {
 /// background work running reads as in progress ([withBackgroundWork]).
 final allSessionsProvider = Provider<List<HostSession>>((ref) {
   final all = <HostSession>[];
-  for (final info in ref.watch(hostInfosProvider)) {
-    if (!info.live) continue;
+  for (final host in ref.watch(openHostsProvider)) {
+    final live = ref.watch(
+      hostConnectionProvider(host.key).select(
+        (s) =>
+            s.status == ConnectionStatus.connected ||
+            s.status == ConnectionStatus.reconnecting,
+      ),
+    );
+    if (!live) continue;
     // The session channels change with session actions, not chat streaming.
     final (sessions, channels) = ref.watch(
-      hostConnectionProvider(info.key)
+      hostConnectionProvider(host.key)
           .select((s) => (s.sessions, s.sessionChannels)),
     );
-    final busy = ref.watch(backgroundWorkSessionsProvider(info.key));
+    final busy = ref.watch(backgroundWorkSessionsProvider(host.key));
     for (final summary in sessions.values) {
       all.add(
         HostSession(
-          info.key,
+          host.key,
           withBusyStatus(
             withMirroredTitle(summary, channels[summary.resource]?.state),
             busy: busy.contains(summary.resource),

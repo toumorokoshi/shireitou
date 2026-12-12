@@ -1,3 +1,47 @@
+## 2026-12-12: Reduce idle and active CPU usage across animations, selectors, streaming, and disk cache
+
+Profiling a live macOS `shireitou` process showed ~35–60% steady-state CPU
+even without user interaction, split between `io.flutter.raster` (~32%,
+dominated by Impeller `drawText` re-emitting glyph vertices for the entire
+window) and the main UI thread (~29%, `CVDisplayLink` → `Animator::BeginFrame`).
+
+- **Shared 4 Hz stepped activity animations (`app/lib/src/stepped_animation.dart`).**
+  Indeterminate `CircularProgressIndicator`s in working sidebar rows
+  (`SessionWorkingIcon`), running tool calls, running todo lists, and the
+  vsync `AnimationController` in `WorkingIndicatorRow` requested frames at
+  60–120 Hz. Under Impeller on desktop, any dirty frame re-dispatches the
+  full visible layer tree. Replacing those loops with `SteppedSpinner` and
+  `SteppedAnimationBuilder` on a single ref-counted 4 Hz `SteppedClock`
+  (250 ms) wrapped in `RepaintBoundary` cuts continuous raster work by an
+  order of magnitude, and `WorkingIndicatorRow` now modulates icon color
+  alpha directly instead of wrapping each dot in an `Opacity` widget.
+- **Pause all tickers when unfocused or hidden (`app/lib/src/app.dart`).**
+  `ShireitouApp` now wraps the app in `TickerMode(enabled: _foreground)`
+  driven by `AppLifecycleListener` and `isForeground`. Both Flutter tickers
+  and `SteppedAnimationBuilder` detach while unfocused/hidden, cancelling
+  `SteppedClock`'s timer so background CPU drops to ~0%.
+- **Lazy hover-only working tooltips (`sessions_screen.dart`, `session_list_view.dart`).**
+  `SessionsScreen.build` previously watched `hostConnectionProvider` via
+  `workingStatusTooltipForSession` for every working session in the list on
+  every streamed delta. Moving this into a per-row `_LiveWorkingLeading`
+  widget passed via `SessionListView.workingLeadingBuilder` that only
+  watches `hostConnectionProvider` while hovered eliminates per-delta
+  sidebar selector work and full-screen rebuilds.
+- **Narrow `latencyMs` selectors (`open_hosts.dart`, `session_detail_view.dart`).**
+  `hostInfosProvider` now only propagates `latencyMs` when
+  `isHighLatencyMs` is true, `allSessionsProvider` watches `openHostsProvider`
+  and each host's `live` boolean directly instead of `hostInfosProvider`,
+  and `SessionDetailView` selects `isHighLatencyMs(s.latencyMs)`. Normal-link
+  ping jitter no longer triggers periodic rebuilds.
+- **Coalesce mid-turn streaming deltas (`host_connection.dart`) and offload
+  disk cache JSON encoding (`disk_session_cache_io.dart`).**
+  `HostConnection._publish` throttles pure mid-turn streaming deltas
+  (classified by the pure `isCoalescableChatUpdate`) to 20 Hz (50 ms) with
+  leading and trailing edges while publishing turn/tool/catalogue changes
+  immediately. `FileSessionDiskCache.saveCatalogue` and `saveSession` now
+  run `jsonEncode` inside `Isolate.run` so large session snapshots do not
+  block the UI isolate.
+
 ## 2026-12-12: Send a message as a steer in addition to queueing (AV-080, AV-081)
 
 While a turn is running, the composer previously offered only **Queue**

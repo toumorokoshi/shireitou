@@ -692,16 +692,6 @@ class _SessionsScreenState extends ConsumerState<SessionsScreen> {
     final selected = _selected;
     final byRef = {for (final s in sessions) s.ref: s.summary};
     final runLabels = labelsOfRuns(ref.watch(runGroupsProvider));
-    final workingTooltips = <SessionRef, String>{
-      for (final s in onHost)
-        if (isSessionWorking(status: s.summary.status))
-          s.ref: ref.watch(
-            hostConnectionProvider(s.host).select(
-              (hostState) =>
-                  workingStatusTooltipForSession(hostState, s.summary),
-            ),
-          ),
-    };
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _syncVisible();
     });
@@ -906,7 +896,8 @@ class _SessionsScreenState extends ConsumerState<SessionsScreen> {
                       : null,
                   selection: selection,
                   runLabels: runLabels,
-                  workingTooltips: workingTooltips,
+                  workingLeadingBuilder: (ref, session) =>
+                      _LiveWorkingLeading(sessionRef: ref, summary: session),
                   dense: tier != LayoutTier.compact,
                   actions: SessionRowActions(
                     onArchive: (s, archived) => _setArchived([s], archived),
@@ -1607,4 +1598,46 @@ class _DraftRow extends StatelessWidget {
       onPressed: onDiscard,
     ),
   );
+}
+
+/// Renders a working session's sidebar status spinner and resolves its live
+/// activity tooltip only while hovered, avoiding per-delta selector evaluations
+/// across the whole sidebar.
+class _LiveWorkingLeading extends ConsumerStatefulWidget {
+  const _LiveWorkingLeading({required this.sessionRef, required this.summary});
+
+  final SessionRef sessionRef;
+  final SessionSummary summary;
+
+  @override
+  ConsumerState<_LiveWorkingLeading> createState() =>
+      _LiveWorkingLeadingState();
+}
+
+class _LiveWorkingLeadingState extends ConsumerState<_LiveWorkingLeading> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final tooltip = _hovered
+        ? ref.watch(
+            hostConnectionProvider(widget.sessionRef.host).select(
+              (hostState) =>
+                  workingStatusTooltipForSession(hostState, widget.summary),
+            ),
+          )
+        : null;
+    return MouseRegion(
+      onEnter: (_) {
+        if (!_hovered) setState(() => _hovered = true);
+      },
+      onExit: (_) {
+        if (_hovered) setState(() => _hovered = false);
+      },
+      child: SessionStatusLeading(
+        status: widget.summary.status,
+        workingTooltip: tooltip,
+      ),
+    );
+  }
 }

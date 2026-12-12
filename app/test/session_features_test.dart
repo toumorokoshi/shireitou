@@ -1327,11 +1327,11 @@ void main() {
     // The dots pulse.
     final firstDot = find.descendant(
       of: find.byType(WorkingIndicatorRow),
-      matching: find.byType(Opacity),
+      matching: find.byIcon(Icons.circle),
     );
-    final before = tester.widget<Opacity>(firstDot.first).opacity;
+    final before = tester.widget<Icon>(firstDot.first).color!.a;
     await tester.pump(const Duration(milliseconds: 300));
-    expect(tester.widget<Opacity>(firstDot.first).opacity, isNot(before));
+    expect(tester.widget<Icon>(firstDot.first).color!.a, isNot(before));
 
     // The turn ends: the indicator goes away.
     connection.state = _state(chat: chatFixture(active: false));

@@ -15,6 +15,7 @@ import '../files/file_link_syntax.dart';
 import '../files/file_path_text.dart';
 import '../files/open_file_store.dart';
 import '../files/skill_links.dart';
+import '../stepped_animation.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_icons.dart';
 import 'approval_bar.dart';
@@ -167,7 +168,7 @@ class _LoadOlderRowState extends State<LoadOlderRow> {
 /// The last timeline row while the chat works: three pulsing dots (a
 /// static "…" when the platform asks for reduced motion) and the current
 /// [activity].
-class WorkingIndicatorRow extends StatefulWidget {
+class WorkingIndicatorRow extends StatelessWidget {
   /// Creates a [WorkingIndicatorRow].
   const WorkingIndicatorRow({super.key, this.activity});
 
@@ -175,37 +176,10 @@ class WorkingIndicatorRow extends StatefulWidget {
   final String? activity;
 
   @override
-  State<WorkingIndicatorRow> createState() => _WorkingIndicatorRowState();
-}
-
-class _WorkingIndicatorRowState extends State<WorkingIndicatorRow>
-    with SingleTickerProviderStateMixin {
-  late final _pulse = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1200),
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _pulse.stop();
-    } else if (!_pulse.isAnimating) {
-      _pulse.repeat();
-    }
-  }
-
-  @override
-  void dispose() {
-    _pulse.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final color = theme.colorScheme.onSurfaceVariant;
-    final activity = widget.activity;
+    final activity = this.activity;
     return Semantics(
       label: workingLabel(activity),
       excludeSemantics: true,
@@ -219,20 +193,27 @@ class _WorkingIndicatorRowState extends State<WorkingIndicatorRow>
                 style: theme.textTheme.titleMedium?.copyWith(color: color),
               )
             else
-              AnimatedBuilder(
-                animation: _pulse,
-                builder: (context, _) => Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (var dot = 0; dot < 3; dot++)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 2),
-                        child: Opacity(
-                          opacity: typingDotOpacity(dot, _pulse.value),
-                          child: Icon(Icons.circle, size: 6, color: color),
-                        ),
-                      ),
-                  ],
+              RepaintBoundary(
+                child: SteppedAnimationBuilder(
+                  builder: (context, tick) {
+                    final progress = steppedPulseProgress(tick);
+                    return Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (var dot = 0; dot < 3; dot++)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 2),
+                            child: Icon(
+                              Icons.circle,
+                              size: 6,
+                              color: color.withValues(
+                                alpha: typingDotOpacity(dot, progress),
+                              ),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
                 ),
               ),
             if (activity != null) ...[
@@ -878,11 +859,8 @@ class ToolCallCard extends StatelessWidget {
               ),
             ),
             trailing: switch (toolCall) {
-              ToolCallStreamingState() ||
-              ToolCallRunningState() => const SizedBox.square(
-                dimension: 16,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
+              ToolCallStreamingState() || ToolCallRunningState() =>
+                const SteppedSpinner(size: 16, strokeWidth: 2),
               _ => null,
             },
             expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1435,10 +1413,7 @@ class ToolCallGroupCard extends StatelessWidget {
           ),
         ),
         trailing: status == 'Running'
-            ? const SizedBox.square(
-                dimension: 16,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
+            ? const SteppedSpinner(size: 16, strokeWidth: 2)
             : null,
         childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
         children: [

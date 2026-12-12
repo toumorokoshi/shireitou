@@ -226,7 +226,8 @@ now)` takes every state the client publishes (each action is its own
 - **Offline caching, queues, and degraded-link behavior (`app/lib/src/`):**
   - `SessionCache` (`session_cache.dart`) is backed on native platforms by
     `FileSessionDiskCache` (`disk_session_cache.dart`, atomic JSON writes
-    in the app cache directory, debounced by 1 s), hydrating each host's
+    in the app cache directory, debounced by 1 s and JSON-encoded off the
+    UI isolate via `Isolate.run`), hydrating each host's
     last catalogue and cached sessions on startup so the sidebar and
     recently viewed sessions are immediately readable offline.
   - Background pre-warming (`pinnedSessionsToWarm`) filters out archived
@@ -274,9 +275,22 @@ Dart source); `bin/generate.dart` does the file I/O. See
 
 ## app
 
+- `lib/src/stepped_animation.dart`: shared 4 Hz stepped activity indicators
+  (`SteppedClock`, `SteppedAnimationBuilder`, `SteppedSpinner`, pure
+  `steppedSpinnerAngle` and `steppedPulseProgress`). Replacing 60–120 FPS
+  indeterminate `CircularProgressIndicator` and vsync `AnimationController`
+  loops in `SessionWorkingIcon`, `WorkingIndicatorRow`, running tool call
+  cards, and running todo cards avoids continuous full-window Impeller
+  text rasterization on desktop. `SteppedClock` is reference-counted and
+  cancels its timer as soon as no listeners are attached; widgets detach
+  whenever `TickerMode` is disabled (which `ShireitouApp` ties to
+  `AppLifecycleState` via `isForeground`) or reduced motion is requested.
 - `lib/src/host_connection.dart`: `hostConnectionProvider`, a Riverpod
   `Notifier<HostState>` family keyed by host (the URL without its token),
-  each owning one `AhpClient`, mirroring its `states` stream, and
+  each owning one `AhpClient`, mirroring its `states` stream (coalescing
+  mid-turn streaming deltas via the pure `isCoalescableChatUpdate`
+  predicate to 20 Hz with leading and trailing edges while publishing
+  lifecycle, tool-call, and catalogue updates immediately), and
   forwarding `openSession`, `dispatch`, the composer commands and
   `startSession` (create with settings, open, send the first prompt with
   the model). Widgets `select` the fields they need, so chat streaming only

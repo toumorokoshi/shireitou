@@ -120,6 +120,65 @@ extension HostScopeContext on BuildContext {
   String get host => HostScope.of(this);
 }
 
+/// Whether the transition [previous] -> [next] only streams content into an
+/// already-active turn (such as `chat/delta`, `chat/reasoning`,
+/// `chat/toolCallDelta`, or `chat/usage`) without changing connection state,
+/// catalogues, turn lifecycle, or part counts. Such updates can be safely
+/// coalesced at the UI boundary to avoid re-parsing markdown on every token.
+bool isCoalescableChatUpdate(HostState previous, HostState next) {
+  if (previous.status != ConnectionStatus.connected ||
+      next.status != ConnectionStatus.connected) {
+    return false;
+  }
+  if (previous.root != next.root ||
+      previous.sessions != next.sessions ||
+      previous.sessionChannels != next.sessionChannels ||
+      previous.terminalChannels != next.terminalChannels ||
+      previous.changesetChannels != next.changesetChannels ||
+      previous.canvasChannels != next.canvasChannels ||
+      previous.missingChannels != next.missingChannels ||
+      previous.latencyMs != next.latencyMs ||
+      previous.error != next.error ||
+      previous.chatChannels == next.chatChannels ||
+      previous.chatChannels.length != next.chatChannels.length) {
+    return false;
+  }
+  for (final MapEntry(key: uri, value: nextMirror)
+      in next.chatChannels.entries) {
+    final prevMirror = previous.chatChannels[uri];
+    if (prevMirror == null) return false;
+    if (identical(prevMirror, nextMirror)) continue;
+    final prevChat = prevMirror.state;
+    final nextChat = nextMirror.state;
+    final prevTurn = prevChat.activeTurn;
+    final nextTurn = nextChat.activeTurn;
+    if (prevTurn == null ||
+        nextTurn == null ||
+        prevTurn.id != nextTurn.id ||
+        prevChat.turns.length != nextChat.turns.length ||
+        prevChat.status != nextChat.status ||
+        (prevChat.queuedMessages?.length ?? 0) !=
+            (nextChat.queuedMessages?.length ?? 0) ||
+        prevTurn.responseParts.length != nextTurn.responseParts.length ||
+        (prevChat.backgroundWork?.length ?? 0) !=
+            (nextChat.backgroundWork?.length ?? 0)) {
+      return false;
+    }
+    for (var i = 0; i < prevTurn.responseParts.length; i++) {
+      final prevPart = prevTurn.responseParts[i];
+      final nextPart = nextTurn.responseParts[i];
+      if (identical(prevPart, nextPart)) continue;
+      if (prevPart.runtimeType != nextPart.runtimeType) return false;
+      if (prevPart is ToolCallResponsePart &&
+          nextPart is ToolCallResponsePart &&
+          prevPart.toolCall.runtimeType != nextPart.toolCall.runtimeType) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 /// Holds the [AhpClient] for one host and mirrors its state.
 class HostConnection extends Notifier<HostState> {
   /// Creates the connection holder for the host with key [host].
@@ -152,10 +211,13 @@ class HostConnection extends Notifier<HostState> {
   bool _catalogueDirty = false;
   final _dirtySessions = <String>{};
   final _removedSessions = <String>{};
+  Timer? _deltaThrottleTimer;
+  HostState? _pendingDeltaState;
 
   static const _warmStartDelay = Duration(seconds: 2);
   static const _warmStepDelay = Duration(milliseconds: 250);
   static const _diskFlushDelay = Duration(seconds: 1);
+  static const _deltaThrottleInterval = Duration(milliseconds: 50);
 
   @override
   HostState build() {
@@ -265,6 +327,30 @@ class HostConnection extends Notifier<HostState> {
   }
 
   void _publish(HostState next) {
+    final baseline = _pendingDeltaState ?? state;
+    if (isCoalescableChatUpdate(baseline, next)) {
+      if (_deltaThrottleTimer != null) {
+        _pendingDeltaState = next;
+        return;
+      }
+      _applyPublish(next);
+      _deltaThrottleTimer = Timer(_deltaThrottleInterval, () {
+        _deltaThrottleTimer = null;
+        final pending = _pendingDeltaState;
+        _pendingDeltaState = null;
+        if (pending != null && ref.mounted) {
+          _applyPublish(pending);
+        }
+      });
+      return;
+    }
+    _deltaThrottleTimer?.cancel();
+    _deltaThrottleTimer = null;
+    _pendingDeltaState = null;
+    _applyPublish(next);
+  }
+
+  void _applyPublish(HostState next) {
     final previous = state;
     final effective =
         next.status != ConnectionStatus.connected &&
@@ -585,6 +671,9 @@ class HostConnection extends Notifier<HostState> {
       _client ?? (throw StateError('not connected to a host'));
 
   Future<void> _dispose() async {
+    _deltaThrottleTimer?.cancel();
+    _deltaThrottleTimer = null;
+    _pendingDeltaState = null;
     _warmDelayTimer?.cancel();
     _warmDelayTimer = null;
     _diskFlushTimer?.cancel();

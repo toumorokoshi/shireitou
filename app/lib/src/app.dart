@@ -13,6 +13,7 @@ import 'desktop/desktop_window.dart';
 import 'desktop/tray_menu.dart';
 import 'hosts/open_hosts.dart';
 import 'network_monitor.dart';
+import 'notifications/attention_events.dart';
 import 'notifications/notifications.dart';
 import 'screens/connect_screen.dart';
 import 'screens/sessions_screen.dart';
@@ -36,11 +37,21 @@ class ShireitouApp extends ConsumerStatefulWidget {
 class _ShireitouAppState extends ConsumerState<ShireitouApp> {
   String? _windowTitle;
   StreamSubscription<AppCommand>? _commands;
+  late final AppLifecycleListener _lifecycle;
+  bool _foreground = isForeground(WidgetsBinding.instance.lifecycleState);
 
   @override
   void initState() {
     super.initState();
     _commands = ref.read(appCommandsProvider).stream.listen(_onCommand);
+    _lifecycle = AppLifecycleListener(
+      onStateChange: (state) {
+        final next = isForeground(state);
+        if (next != _foreground && mounted) {
+          setState(() => _foreground = next);
+        }
+      },
+    );
   }
 
   void _onCommand(AppCommand command) {
@@ -68,6 +79,7 @@ class _ShireitouAppState extends ConsumerState<ShireitouApp> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     unawaited(_commands?.cancel());
     super.dispose();
   }
@@ -92,15 +104,18 @@ class _ShireitouAppState extends ConsumerState<ShireitouApp> {
       themeMode: appearance.mode,
       builder: (context, child) {
         final media = MediaQuery.of(context);
-        return MediaQuery(
-          data: media.copyWith(
-            textScaler: scaledTextScaler(media.textScaler, fontScale),
-          ),
-          child: TrayMenu(
-            child: AttentionNotifications(
-              child: AppShortcuts(
-                enabled: !hasNativeMenuBar,
-                child: AppMenuBar(child: child!),
+        return TickerMode(
+          enabled: _foreground,
+          child: MediaQuery(
+            data: media.copyWith(
+              textScaler: scaledTextScaler(media.textScaler, fontScale),
+            ),
+            child: TrayMenu(
+              child: AttentionNotifications(
+                child: AppShortcuts(
+                  enabled: !hasNativeMenuBar,
+                  child: AppMenuBar(child: child!),
+                ),
               ),
             ),
           ),

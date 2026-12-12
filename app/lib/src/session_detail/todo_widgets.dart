@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../stepped_animation.dart';
 import 'todo_list.dart';
 
 /// The items of [list] as a checklist.
@@ -101,11 +102,7 @@ class TodoCard extends StatelessWidget {
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
               ),
-              if (running)
-                const SizedBox.square(
-                  dimension: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
+              if (running) const SteppedSpinner(size: 14, strokeWidth: 2),
             ],
           ),
           const SizedBox(height: 8),

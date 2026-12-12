@@ -99,6 +99,7 @@ class SessionListView extends StatelessWidget {
     this.selection,
     this.runLabels = const {},
     this.workingTooltips = const {},
+    this.workingLeadingBuilder,
     this.emptyText = noSessionsText,
     this.dense = true,
   });
@@ -120,6 +121,12 @@ class SessionListView extends StatelessWidget {
 
   /// Working spinner tooltips by session ref ([workingStatusTooltipForSession]).
   final Map<SessionRef, String> workingTooltips;
+
+  /// Optional builder for a working session's leading status indicator,
+  /// allowing tooltips to be resolved lazily without rebuilding the list on
+  /// every streamed delta.
+  final Widget Function(SessionRef ref, SessionSummary session)?
+  workingLeadingBuilder;
 
   /// The agents of each host by key, which name a session's agent on its
   /// hover card ([agentDisplayName]).
@@ -227,6 +234,7 @@ class SessionListView extends StatelessWidget {
       onOpen: onSelect,
       runLabel: runLabels[ref],
       workingTooltip: workingTooltips[ref],
+      workingLeadingBuilder: workingLeadingBuilder,
       agent: agentDisplayName(session.provider, agents[ref.host] ?? const []),
       canMoveToFolder:
           canReplacePrimaryWorkingDirectory(
@@ -832,6 +840,7 @@ class _SessionRow extends StatelessWidget {
     required this.onOpen,
     this.runLabel,
     this.workingTooltip,
+    this.workingLeadingBuilder,
     this.agent,
     this.canMoveToFolder = false,
   });
@@ -848,6 +857,8 @@ class _SessionRow extends StatelessWidget {
   final String place;
   final String? runLabel;
   final String? workingTooltip;
+  final Widget Function(SessionRef ref, SessionSummary session)?
+  workingLeadingBuilder;
   final SessionRef ref;
   final DateTime now;
   final bool dense;
@@ -942,16 +953,19 @@ class _SessionRow extends StatelessWidget {
       place: place,
       dense: dense,
       selected: selected || (checked ?? false),
-      leading: checked == null
-          ? null
-          : Checkbox(
+      leading: checked != null
+          ? Checkbox(
               value: checked,
               visualDensity: dense ? VisualDensity.compact : null,
               materialTapTargetSize: dense
                   ? MaterialTapTargetSize.shrinkWrap
                   : null,
               onChanged: (_) => actions?.onSelect(ref),
-            ),
+            )
+          : (workingLeadingBuilder != null &&
+                isSessionWorking(status: session.status))
+          ? workingLeadingBuilder!(ref, session)
+          : null,
       // Touch layouts have no hover; they swipe and long-press instead.
       trailing: actions != null && checked == null && active && dense
           ? _hoverButtons(actions)

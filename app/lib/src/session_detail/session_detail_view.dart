@@ -628,8 +628,9 @@ class _SessionDetailViewState extends ConsumerState<SessionDetailView> {
     final hostStatus = _hostStatus = ref.watch(
       hostConnectionProvider(context.host).select((s) => s.status),
     );
-    final hostLatencyMs = ref.watch(
-      hostConnectionProvider(context.host).select((s) => s.latencyMs),
+    final highLatency = ref.watch(
+      hostConnectionProvider(context.host)
+          .select((s) => isHighLatencyMs(s.latencyMs)),
     );
     final outboxCount = ref.watch(
       offlineOutboxProvider(context.host).select(
@@ -943,7 +944,7 @@ class _SessionDetailViewState extends ConsumerState<SessionDetailView> {
                           if (action != null) _dispatch(chatUri!, action);
                         },
                         draft: chat.draft,
-                        draftDelay: isHighLatencyMs(hostLatencyMs)
+                        draftDelay: highLatency
                             ? const Duration(seconds: 3)
                             : const Duration(milliseconds: 800),
                         history: sentMessages(chat),

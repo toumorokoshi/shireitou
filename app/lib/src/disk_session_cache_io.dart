@@ -3,6 +3,7 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:ahp_client/ahp_client.dart';
 import 'package:logging/logging.dart';
@@ -79,10 +80,10 @@ class FileSessionDiskCache implements SessionDiskCache {
   Future<void> saveCatalogue(String hostKey, SessionCatalogue catalogue) async {
     try {
       final file = await _catalogueFile(hostKey);
-      final payload = jsonEncode({
-        'version': diskCacheVersion,
-        'sessions': encodeCatalogue(catalogue),
-      });
+      final encoded = encodeCatalogue(catalogue);
+      final payload = await Isolate.run(
+        () => jsonEncode({'version': diskCacheVersion, 'sessions': encoded}),
+      );
       await _atomicWrite(file, payload);
     } on Object catch (error) {
       _log.fine('could not save cached catalogue for $hostKey: $error');
@@ -143,11 +144,14 @@ class FileSessionDiskCache implements SessionDiskCache {
   ) async {
     try {
       final file = await _sessionFile(hostKey, sessionUri);
-      final payload = jsonEncode({
-        'version': diskCacheVersion,
-        'uri': sessionUri,
-        'entry': encodeCachedSession(cached),
-      });
+      final encoded = encodeCachedSession(cached);
+      final payload = await Isolate.run(
+        () => jsonEncode({
+          'version': diskCacheVersion,
+          'uri': sessionUri,
+          'entry': encoded,
+        }),
+      );
       await _atomicWrite(file, payload);
     } on Object catch (error) {
       _log.fine('could not save cached session $sessionUri: $error');

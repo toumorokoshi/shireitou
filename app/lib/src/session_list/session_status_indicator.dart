@@ -5,6 +5,7 @@ library;
 import 'package:ahp_client/ahp_client.dart';
 import 'package:flutter/material.dart';
 
+import '../stepped_animation.dart';
 import '../theme/app_colors.dart';
 import 'status_badges.dart';
 
@@ -127,13 +128,10 @@ class SessionWorkingIcon extends StatelessWidget {
     final label = semanticLabel ?? SessionBadge.working.label;
     final icon = MediaQuery.disableAnimationsOf(context)
         ? Icon(Icons.autorenew, size: size, color: color)
-        : SizedBox(
-            width: size,
-            height: size,
-            child: CircularProgressIndicator(
-              strokeWidth: size <= 14 ? 2 : 2.5,
-              color: color,
-            ),
+        : SteppedSpinner(
+            size: size,
+            strokeWidth: size <= 14 ? 2 : 2.5,
+            color: color,
           );
     if (semanticLabel == null) return icon;
     return Semantics(label: label, child: icon);

@@ -2,6 +2,7 @@ import 'package:ahp_client/ahp_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shireitou/src/session_list/session_status_indicator.dart';
+import 'package:shireitou/src/stepped_animation.dart';
 import 'package:shireitou/src/theme/app_theme.dart';
 
 import 'fixtures.dart';
@@ -56,7 +57,7 @@ void main() {
         ),
       ),
     );
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(SteppedSpinner), findsOneWidget);
     expect(find.byIcon(Icons.circle), findsNothing);
   });
 
@@ -70,7 +71,7 @@ void main() {
       ),
     );
     expect(find.byIcon(Icons.circle), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(SteppedSpinner), findsNothing);
   });
 
   testWidgets('with reduced motion the spinner is a static icon', (
@@ -86,7 +87,7 @@ void main() {
       ),
     );
     expect(find.byIcon(Icons.autorenew), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(SteppedSpinner), findsNothing);
   });
 
   testWidgets('header icon announces Working', (tester) async {
