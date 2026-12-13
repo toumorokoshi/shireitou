@@ -1,3 +1,19 @@
+## 2026-12-13: Use discrete-motion 4 Hz activity indicators (`SteppedSpinner` and `WorkingIndicatorRow`)
+
+Stepping a rotating arc and a sine-wave dot pulse at 4 Hz (`250 ms`) felt
+sluggish because both are continuous-motion metaphors that the eye expects
+to animate smoothly.
+
+- **8-spoke radial spinner (`app/lib/src/stepped_animation.dart`).**
+  Replaced the rotating arc in `SteppedSpinner` with 8 fixed radial spokes
+  whose opacity advances clockwise with a fading tail
+  (`steppedRadialSpokeOpacity`), matching macOS's segmented spinner aesthetic
+  so discrete 4 Hz ticks read as intentional steps.
+- **Progressive-fill dots (`app/lib/src/session_detail/timeline_parts.dart`).**
+  Replaced the sampled sine-wave opacity in `WorkingIndicatorRow` with
+  `progressiveDotOpacity`, cycling `● ○ ○` → `● ● ○` → `● ● ●` → `○ ○ ○`
+  across 4 ticks (1.0 s per full cycle at 4 Hz).
+
 ## 2026-12-13: Group read-only delegate / sub-agent chats into a dropdown in `ChatSwitcher` (AV-069)
 
 Sessions that spawn many read-only delegate / sub-agent chats

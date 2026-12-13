@@ -18,13 +18,38 @@ import 'package:flutter/material.dart';
 /// How often shared stepped activity indicators advance (4 Hz).
 const steppedAnimationInterval = Duration(milliseconds: 250);
 
-/// Discrete rotation angle in radians for [tick] across [steps] stops.
-double steppedSpinnerAngle(int tick, {int steps = 8}) =>
-    2 * math.pi * ((tick % steps + steps) % steps) / steps;
+/// Number of spokes painted by [SteppedSpinner].
+const steppedSpinnerSpokeCount = 8;
 
-/// Normalized `[0, 1)` progress for [tick] across [steps] stops.
-double steppedPulseProgress(int tick, {int steps = 6}) =>
-    ((tick % steps + steps) % steps) / steps;
+/// Opacity for radial [spoke] (`0` at 12 o'clock, advancing clockwise) at
+/// [tick], with the leading spoke at `1.0` and a fading tail down to
+/// [minOpacity].
+double steppedRadialSpokeOpacity(
+  int spoke,
+  int tick, {
+  int spokes = steppedSpinnerSpokeCount,
+  double minOpacity = 0.18,
+}) {
+  final head = ((tick % spokes) + spokes) % spokes;
+  final normalizedSpoke = ((spoke % spokes) + spokes) % spokes;
+  final trail = (head - normalizedSpoke + spokes) % spokes;
+  if (spokes <= 1) return 1;
+  return minOpacity + (1 - minOpacity) * (1 - trail / (spokes - 1));
+}
+
+/// Opacity for [dot] (`0 .. dotCount - 1`) in a progressive-fill indicator
+/// (`● ○ ○` → `● ● ○` → `● ● ●` → `○ ○ ○`) at [tick].
+double progressiveDotOpacity(
+  int dot,
+  int tick, {
+  int dotCount = 3,
+  double inactiveOpacity = 0.25,
+}) {
+  final cycle = dotCount + 1;
+  final step = ((tick % cycle) + cycle) % cycle;
+  final litCount = (step + 1) % cycle;
+  return dot < litCount ? 1 : inactiveOpacity;
+}
 
 /// A reference-counted shared clock that ticks at [interval] only while at
 /// least one listener is attached.
@@ -141,7 +166,7 @@ class _SteppedAnimationBuilderState extends State<SteppedAnimationBuilder> {
   Widget build(BuildContext context) => widget.builder(context, _clock.tick);
 }
 
-/// A lightweight circular activity spinner that advances in discrete steps on
+/// A lightweight 8-spoke radial activity spinner that steps clockwise on
 /// [sharedSteppedClock] instead of scheduling 60–120 FPS frames.
 class SteppedSpinner extends StatelessWidget {
   /// Creates a [SteppedSpinner].
@@ -156,10 +181,10 @@ class SteppedSpinner extends StatelessWidget {
   /// Diameter of the spinner.
   final double size;
 
-  /// Width of the painted arc.
+  /// Width of each painted spoke.
   final double strokeWidth;
 
-  /// Arc color; defaults to `ColorScheme.primary`.
+  /// Leading spoke color; defaults to `ColorScheme.primary`.
   final Color? color;
 
   /// Clock to follow; defaults to [sharedSteppedClock].
@@ -167,7 +192,7 @@ class SteppedSpinner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final arcColor = color ?? Theme.of(context).colorScheme.primary;
+    final spokeColor = color ?? Theme.of(context).colorScheme.primary;
     return RepaintBoundary(
       child: SizedBox.square(
         dimension: size,
@@ -175,8 +200,8 @@ class SteppedSpinner extends StatelessWidget {
           clock: clock,
           builder: (context, tick) => CustomPaint(
             painter: _SteppedSpinnerPainter(
-              angle: steppedSpinnerAngle(tick),
-              color: arcColor,
+              tick: tick % steppedSpinnerSpokeCount,
+              color: spokeColor,
               strokeWidth: strokeWidth,
             ),
           ),
@@ -188,35 +213,41 @@ class SteppedSpinner extends StatelessWidget {
 
 class _SteppedSpinnerPainter extends CustomPainter {
   const _SteppedSpinnerPainter({
-    required this.angle,
+    required this.tick,
     required this.color,
     required this.strokeWidth,
   });
 
-  final double angle;
+  final int tick;
   final Color color;
   final double strokeWidth;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final outerRadius = math.max(0.0, size.shortestSide / 2 - strokeWidth / 2);
+    final innerRadius = outerRadius * 0.45;
     final paint = Paint()
-      ..color = color
       ..style = PaintingStyle.stroke
       ..strokeWidth = strokeWidth
       ..strokeCap = StrokeCap.round;
-    final inset = strokeWidth / 2;
-    final rect = Rect.fromLTWH(
-      inset,
-      inset,
-      math.max(0, size.width - strokeWidth),
-      math.max(0, size.height - strokeWidth),
-    );
-    canvas.drawArc(rect, angle, 1.5 * math.pi, false, paint);
+
+    for (var i = 0; i < steppedSpinnerSpokeCount; i++) {
+      final angle = -math.pi / 2 + 2 * math.pi * i / steppedSpinnerSpokeCount;
+      final cosA = math.cos(angle);
+      final sinA = math.sin(angle);
+      paint.color = color.withValues(alpha: steppedRadialSpokeOpacity(i, tick));
+      canvas.drawLine(
+        Offset(center.dx + innerRadius * cosA, center.dy + innerRadius * sinA),
+        Offset(center.dx + outerRadius * cosA, center.dy + outerRadius * sinA),
+        paint,
+      );
+    }
   }
 
   @override
   bool shouldRepaint(_SteppedSpinnerPainter oldDelegate) =>
-      angle != oldDelegate.angle ||
+      tick != oldDelegate.tick ||
       color != oldDelegate.color ||
       strokeWidth != oldDelegate.strokeWidth;
 }

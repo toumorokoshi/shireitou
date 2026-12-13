@@ -1330,14 +1330,17 @@ void main() {
       tester.getTopLeft(find.byType(WorkingIndicatorRow)).dy,
       greaterThan(tester.getTopLeft(find.text('Looking')).dy),
     );
-    // The dots pulse.
-    final firstDot = find.descendant(
+    // The dots advance through their progressive fill.
+    final dots = find.descendant(
       of: find.byType(WorkingIndicatorRow),
       matching: find.byIcon(Icons.circle),
     );
-    final before = tester.widget<Icon>(firstDot.first).color!.a;
+    List<double> alphas() => [
+      for (final icon in tester.widgetList<Icon>(dots)) icon.color!.a,
+    ];
+    final before = alphas();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(tester.widget<Icon>(firstDot.first).color!.a, isNot(before));
+    expect(alphas(), isNot(before));
 
     // The turn ends: the indicator goes away.
     connection.state = _state(chat: chatFixture(active: false));

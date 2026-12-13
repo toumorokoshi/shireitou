@@ -195,25 +195,22 @@ class WorkingIndicatorRow extends StatelessWidget {
             else
               RepaintBoundary(
                 child: SteppedAnimationBuilder(
-                  builder: (context, tick) {
-                    final progress = steppedPulseProgress(tick);
-                    return Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (var dot = 0; dot < 3; dot++)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 2),
-                            child: Icon(
-                              Icons.circle,
-                              size: 6,
-                              color: color.withValues(
-                                alpha: typingDotOpacity(dot, progress),
-                              ),
+                  builder: (context, tick) => Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (var dot = 0; dot < 3; dot++)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                          child: Icon(
+                            Icons.circle,
+                            size: 6,
+                            color: color.withValues(
+                              alpha: progressiveDotOpacity(dot, tick),
                             ),
                           ),
-                      ],
-                    );
-                  },
+                        ),
+                    ],
+                  ),
                 ),
               ),
             if (activity != null) ...[

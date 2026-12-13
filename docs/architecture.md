@@ -276,13 +276,14 @@ Dart source); `bin/generate.dart` does the file I/O. See
 ## app
 
 - `lib/src/stepped_animation.dart`: shared 4 Hz stepped activity indicators
-  (`SteppedClock`, `SteppedAnimationBuilder`, `SteppedSpinner`, pure
-  `steppedSpinnerAngle` and `steppedPulseProgress`). Replacing 60–120 FPS
-  indeterminate `CircularProgressIndicator` and vsync `AnimationController`
-  loops in `SessionWorkingIcon`, `WorkingIndicatorRow`, running tool call
-  cards, and running todo cards avoids continuous full-window Impeller
-  text rasterization on desktop. `SteppedClock` is reference-counted and
-  cancels its timer as soon as no listeners are attached; widgets detach
+  (`SteppedClock`, `SteppedAnimationBuilder`, 8-spoke radial `SteppedSpinner`,
+  pure `steppedRadialSpokeOpacity` and `progressiveDotOpacity`). Replacing
+  60–120 FPS indeterminate `CircularProgressIndicator` and vsync
+  `AnimationController` loops in `SessionWorkingIcon`, `WorkingIndicatorRow`,
+  running tool call cards, and running todo cards with discrete-motion
+  indicators avoids continuous full-window Impeller text rasterization on
+  desktop while remaining crisp at 4 Hz. `SteppedClock` is reference-counted
+  and cancels its timer as soon as no listeners are attached; widgets detach
   whenever `TickerMode` is disabled (which `ShireitouApp` ties to
   `AppLifecycleState` via `isForeground`) or reduced motion is requested.
 - `lib/src/host_connection.dart`: `hostConnectionProvider`, a Riverpod

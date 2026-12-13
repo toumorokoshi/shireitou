@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:ahp_client/ahp_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,21 +12,33 @@ import 'fixtures.dart';
 
 void main() {
   group('stepped animation math', () {
-    test('steppedSpinnerAngle wraps across discrete steps', () {
-      expect(steppedSpinnerAngle(0, steps: 8), 0);
-      expect(steppedSpinnerAngle(2, steps: 8), closeTo(math.pi / 2, 1e-9));
-      expect(steppedSpinnerAngle(8, steps: 8), 0);
-      expect(steppedSpinnerAngle(-1, steps: 8), closeTo(7 * math.pi / 4, 1e-9));
+    test('steppedRadialSpokeOpacity highlights the leading spoke with a '
+        'fading clockwise tail', () {
+      expect(steppedRadialSpokeOpacity(0, 0), closeTo(1.0, 1e-9));
+      expect(steppedRadialSpokeOpacity(1, 0), closeTo(0.18, 1e-9));
+      expect(
+        steppedRadialSpokeOpacity(7, 0),
+        greaterThan(steppedRadialSpokeOpacity(6, 0)),
+      );
+      // Wraps cleanly across full revolutions and negative ticks.
+      expect(
+        steppedRadialSpokeOpacity(3, 3),
+        closeTo(steppedRadialSpokeOpacity(3, 11), 1e-9),
+      );
+      expect(steppedRadialSpokeOpacity(7, -1), closeTo(1.0, 1e-9));
     });
 
-    test('steppedPulseProgress stays in [0, 1)', () {
-      for (var t = -6; t < 18; t++) {
-        final p = steppedPulseProgress(t, steps: 6);
-        expect(p, greaterThanOrEqualTo(0));
-        expect(p, lessThan(1));
-      }
-      expect(steppedPulseProgress(0, steps: 6), 0);
-      expect(steppedPulseProgress(3, steps: 6), 0.5);
+    test('progressiveDotOpacity cycles 1 → 2 → 3 → 0 lit dots', () {
+      List<bool> litAt(int tick) => [
+        for (var i = 0; i < 3; i++) progressiveDotOpacity(i, tick) == 1.0,
+      ];
+
+      expect(litAt(0), [true, false, false]);
+      expect(litAt(1), [true, true, false]);
+      expect(litAt(2), [true, true, true]);
+      expect(litAt(3), [false, false, false]);
+      expect(litAt(4), [true, false, false]);
+      expect(litAt(-1), [false, false, false]);
     });
   });
 
