@@ -1,3 +1,25 @@
+## 2026-12-13: Group read-only delegate / sub-agent chats into a dropdown in `ChatSwitcher` (AV-069)
+
+Sessions that spawn many read-only delegate / sub-agent chats
+(`ChatInteractivity.readOnly`) previously rendered every chat as a
+horizontal `ChoiceChip` tile, overflowing past the right edge of the
+session pane.
+
+- **Partition interactive and read-only chats (`app/lib/src/session_detail/chat_switcher.dart`).**
+  Added pure helpers (`isReadOnlyChat`, `interactiveChats`, `readOnlyChats`,
+  `chatStatusIcon`, `readOnlyDropdownIcon`, `readOnlyDropdownLabel`) to
+  keep interactive chats (main, forks, side chats) as `ChoiceChip`s while
+  grouping all `ChatInteractivity.readOnly` chats into a single
+  `_ReadOnlyChatsDropdown` (`PopupMenuButton<String>`) styled to match
+  `chipTheme`.
+- **Selection and status visibility.** When no read-only chat is active,
+  the dropdown reads `Sub-agents (N)` and surfaces any `inputNeeded` or
+  `inProgress` status icon across the group; when a read-only chat is
+  selected, the button highlights with `selectedColor` and shows
+  `<title> (read-only)` (ellipsized at 260 px max width). The popup menu
+  is constrained (`maxHeight: 360`, `maxWidth: 340`) so large sub-agent
+  lists scroll vertically.
+
 ## 2026-12-12: Reduce idle and active CPU usage across animations, selectors, streaming, and disk cache
 
 Profiling a live macOS `shireitou` process showed ~35–60% steady-state CPU

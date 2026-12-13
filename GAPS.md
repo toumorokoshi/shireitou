@@ -318,7 +318,12 @@ AppImage and the release workflow (see
     but has no way to unload them again, and the host's chat state is
     shared by every client, so the client cannot drop turns it has loaded
     without diverging from the host.
-  - Hidden chats (`interactivity: hidden`) are not listed; chats can only
+  - Hidden chats (`interactivity: hidden`) are not listed; read-only
+    delegate/sub-agent chats (`interactivity: readOnly`) are grouped into
+    the `Sub-agents` dropdown after interactive chips rather than
+    interleaved in catalogue order, and cannot be renamed by
+    double-clicking or right-clicking (only via the "Chat actions" menu
+    when movable); chats can only
     be moved within their session (no move to another or a new session,
     `ChatMoveToNewSessionDestination`), and only "left/right" from a menu,
     not by dragging.

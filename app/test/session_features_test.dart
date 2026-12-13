@@ -775,7 +775,11 @@ void main() {
         },
       ),
     );
-    expect(find.widgetWithText(ChoiceChip, 'Explorer (read-only)'), findsOne);
+    expect(find.text('Sub-agents (1)'), findsOneWidget);
+    expect(
+      find.widgetWithText(ChoiceChip, 'Explorer (read-only)'),
+      findsNothing,
+    );
     await tester.tap(find.text('Open chat'));
     await tester.pumpAndSettle();
     expect(connection.subscribed, contains(_worker));
@@ -1085,7 +1089,9 @@ void main() {
         },
       ),
     );
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Explorer (read-only)'));
+    await tester.tap(find.byTooltip('Sub-agents'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Explorer (read-only)'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Chat actions'), findsNothing);
   });

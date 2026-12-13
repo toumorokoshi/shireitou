@@ -46,6 +46,45 @@ IconData chatOriginIcon(ChatSummary chat) => switch (chat.origin) {
   _ => Icons.chat_bubble_outline,
 };
 
+/// Whether [chat] is a read-only delegate / subagent chat.
+bool isReadOnlyChat(ChatSummary chat) =>
+    chat.interactivity == ChatInteractivity.readOnly;
+
+/// Interactive chats in [chats], preserving catalogue order.
+List<ChatSummary> interactiveChats(List<ChatSummary> chats) => [
+  for (final chat in chats)
+    if (!isReadOnlyChat(chat)) chat,
+];
+
+/// Read-only delegate / subagent chats in [chats], preserving catalogue order.
+List<ChatSummary> readOnlyChats(List<ChatSummary> chats) => [
+  for (final chat in chats)
+    if (isReadOnlyChat(chat)) chat,
+];
+
+/// Status-aware icon for [chat] in the switcher or dropdown.
+IconData chatStatusIcon(ChatSummary chat) => chat.status.isInputNeeded
+    ? Icons.front_hand_outlined
+    : chat.status.isInProgress
+    ? Icons.more_horiz
+    : chatOriginIcon(chat);
+
+/// Icon for the read-only sub-agents dropdown button.
+IconData readOnlyDropdownIcon(List<ChatSummary> chats, ChatSummary? selected) {
+  if (selected != null) return chatStatusIcon(selected);
+  if (chats.any((c) => c.status.isInputNeeded)) {
+    return Icons.front_hand_outlined;
+  }
+  if (chats.any((c) => c.status.isInProgress)) return Icons.more_horiz;
+  return Icons.smart_toy_outlined;
+}
+
+/// Label for the read-only sub-agents dropdown button.
+String readOnlyDropdownLabel(List<ChatSummary> chats, ChatSummary? selected) =>
+    selected != null
+    ? '${selected.title} (read-only)'
+    : 'Sub-agents (${chats.length})';
+
 /// Moves a chat by an offset among the session's chats.
 typedef MoveChat = void Function(String chat, int delta);
 
@@ -102,6 +141,11 @@ class ChatSwitcher extends StatelessWidget {
         movable &&
         ((onMove != null && (index > 0 || index < chats.length - 1)) ||
             onDetach != null);
+    final interactive = interactiveChats(chats);
+    final readOnly = readOnlyChats(chats);
+    final selectedReadOnly = readOnly
+        .where((c) => c.resource == selected)
+        .firstOrNull;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
       child: Row(
@@ -111,32 +155,46 @@ class ChatSwitcher extends StatelessWidget {
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  for (var i = 0; i < chats.length; i++)
+                  for (final chat in interactive)
+                    Builder(
+                      builder: (context) {
+                        final chatIndex = chats.indexOf(chat);
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: _ChatChip(
+                            chat: chat,
+                            selected: chat.resource == selected,
+                            onSelect: () => onSelect(chat.resource),
+                            onRename: onRename == null
+                                ? null
+                                : () => onRename(chat.resource, chat.title),
+                            onMoveLeft:
+                                onMove != null &&
+                                    (chat.movable ?? false) &&
+                                    chatIndex > 0
+                                ? () => onMove(chat.resource, -1)
+                                : null,
+                            onMoveRight:
+                                onMove != null &&
+                                    (chat.movable ?? false) &&
+                                    chatIndex < chats.length - 1
+                                ? () => onMove(chat.resource, 1)
+                                : null,
+                            onDetach:
+                                onDetach != null && (chat.movable ?? false)
+                                ? () => onDetach(chat.resource)
+                                : null,
+                          ),
+                        );
+                      },
+                    ),
+                  if (readOnly.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(right: 6),
-                      child: _ChatChip(
-                        chat: chats[i],
-                        selected: chats[i].resource == selected,
-                        onSelect: () => onSelect(chats[i].resource),
-                        onRename: onRename == null
-                            ? null
-                            : () => onRename(chats[i].resource, chats[i].title),
-                        onMoveLeft:
-                            onMove != null &&
-                                (chats[i].movable ?? false) &&
-                                i > 0
-                            ? () => onMove(chats[i].resource, -1)
-                            : null,
-                        onMoveRight:
-                            onMove != null &&
-                                (chats[i].movable ?? false) &&
-                                i < chats.length - 1
-                            ? () => onMove(chats[i].resource, 1)
-                            : null,
-                        onDetach:
-                            onDetach != null && (chats[i].movable ?? false)
-                            ? () => onDetach(chats[i].resource)
-                            : null,
+                      child: _ReadOnlyChatsDropdown(
+                        chats: readOnly,
+                        selected: selectedReadOnly,
+                        onSelect: onSelect,
                       ),
                     ),
                 ],
@@ -262,14 +320,7 @@ class _ChatChipState extends State<_ChatChip> {
         widget.onMoveRight != null ||
         widget.onDetach != null;
     final chip = ChoiceChip(
-      avatar: Icon(
-        chat.status.isInputNeeded
-            ? Icons.front_hand_outlined
-            : chat.status.isInProgress
-            ? Icons.more_horiz
-            : chatOriginIcon(chat),
-        size: 16,
-      ),
+      avatar: Icon(chatStatusIcon(chat), size: 16),
       label: Text(
         [
           chat.title,
@@ -291,6 +342,104 @@ class _ChatChipState extends State<_ChatChip> {
             ? (details) => _showMenu(context, details.globalPosition)
             : null,
         child: chip,
+      ),
+    );
+  }
+}
+
+class _ReadOnlyChatsDropdown extends StatelessWidget {
+  const _ReadOnlyChatsDropdown({
+    required this.chats,
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final List<ChatSummary> chats;
+  final ChatSummary? selected;
+  final ValueChanged<String> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final chipTheme = theme.chipTheme;
+    final isSelected = selected != null;
+    final shape = chipTheme.shape is RoundedRectangleBorder
+        ? chipTheme.shape! as RoundedRectangleBorder
+        : RoundedRectangleBorder(borderRadius: BorderRadius.circular(8));
+    final side =
+        chipTheme.side ?? BorderSide(color: theme.colorScheme.outlineVariant);
+    final fill = isSelected
+        ? (chipTheme.selectedColor ?? theme.colorScheme.secondaryContainer)
+        : (chipTheme.backgroundColor ?? Colors.transparent);
+    final label = readOnlyDropdownLabel(chats, selected);
+    final icon = readOnlyDropdownIcon(chats, selected);
+
+    return PopupMenuButton<String>(
+      tooltip: 'Sub-agents',
+      initialValue: selected?.resource,
+      onSelected: onSelect,
+      constraints: const BoxConstraints(maxHeight: 360, maxWidth: 340),
+      itemBuilder: (_) => [
+        for (final chat in chats)
+          PopupMenuItem<String>(
+            value: chat.resource,
+            child: Row(
+              children: [
+                Icon(
+                  chatStatusIcon(chat),
+                  size: 16,
+                  color: chat.resource == selected?.resource
+                      ? theme.colorScheme.onSurface
+                      : theme.colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${chat.title} (read-only)',
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
+                  ),
+                ),
+                if (chat.resource == selected?.resource) ...[
+                  const SizedBox(width: 8),
+                  const Icon(Icons.check, size: 16),
+                ],
+              ],
+            ),
+          ),
+      ],
+      child: DecoratedBox(
+        decoration: ShapeDecoration(
+          color: fill,
+          shape: shape.copyWith(side: side),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 260),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 16, color: theme.colorScheme.onSurfaceVariant),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelLarge,
+                  ),
+                ),
+                const SizedBox(width: 2),
+                Icon(
+                  Icons.arrow_drop_down,
+                  size: 18,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
