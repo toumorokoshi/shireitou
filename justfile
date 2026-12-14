@@ -162,6 +162,12 @@ fetch-schema version="1.0.0":
 run device="chrome" url="" pub_get="false":
     cd app && flutter run -d {{device}} --dart-define=AHP_URL='{{url}}' {{ if pub_get == "true" { "--pub" } else { "--no-pub" } }}
 
+# Run the app in release mode (not debug), e.g. `just run-release macos`.
+# Takes the same optional host URL and `--pub-get=true` as `just run`.
+[arg("pub_get", long="pub-get", pattern="true|false")]
+run-release device="macos" url="" pub_get="false":
+    cd app && flutter run -d {{device}} --release --dart-define=AHP_URL='{{url}}' {{ if pub_get == "true" { "--pub" } else { "--no-pub" } }}
+
 # Build the web app and serve it on all interfaces (0.0.0.0), so any browser,
 # on this machine or another, can open it; no Chrome needed. Pass a port and
 # an optional host URL to prefill:

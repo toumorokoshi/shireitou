@@ -63,6 +63,9 @@ arm64 machine):
   `xattr -d com.apple.quarantine`).
 - `just run macos` skips `flutter pub get`. After a pubspec change, pass
   `--pub-get=true`: `just run macos --pub-get=true`.
+- `just run-release` runs the app in release mode instead of debug
+  (`flutter run --release`, with the same options as `just run`). The
+  first run builds the release app, which takes a few minutes.
 - The app is not sandboxed (no `com.apple.security.app-sandbox`): the
   terminal panel (AV-016) runs the system `ssh`, which inherits the
   sandbox and could not read `~/.ssh` or reach the SSH agent there. The
