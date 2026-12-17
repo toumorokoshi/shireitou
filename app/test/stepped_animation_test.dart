@@ -1,10 +1,13 @@
 import 'package:ahp_client/ahp_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shireitou/src/app.dart';
 import 'package:shireitou/src/host_connection.dart';
 import 'package:shireitou/src/hosts/open_hosts.dart';
 import 'package:shireitou/src/hosts/saved_hosts.dart';
+import 'package:shireitou/src/session_detail/timeline_parts.dart';
 import 'package:shireitou/src/stepped_animation.dart';
 
 import 'fake_connection.dart';
@@ -94,6 +97,124 @@ void main() {
 
       await tester.pumpWidget(tree(tickersEnabled: true));
       expect(clock.active, isTrue);
+    });
+
+    testWidgets('SteppedSpinner detaches when SteppedAnimationScope is '
+        'disabled', (tester) async {
+      final clock = SteppedClock(interval: const Duration(milliseconds: 100));
+      addTearDown(clock.dispose);
+
+      Widget tree({required bool enabled}) => MaterialApp(
+        home: SteppedAnimationScope(
+          enabled: enabled,
+          child: Scaffold(body: SteppedSpinner(clock: clock)),
+        ),
+      );
+
+      await tester.pumpWidget(tree(enabled: true));
+      expect(clock.active, isTrue);
+
+      await tester.pump(const Duration(milliseconds: 150));
+      final tickBeforePause = clock.tick;
+      expect(tickBeforePause, greaterThan(0));
+
+      await tester.pumpWidget(tree(enabled: false));
+      expect(clock.active, isFalse);
+
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(clock.tick, tickBeforePause);
+
+      await tester.pumpWidget(tree(enabled: true));
+      expect(clock.active, isTrue);
+    });
+
+    testWidgets('ShireitouApp pauses stepped animations when unfocused but '
+        'still refreshes when a turn ends', (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      tester.view.physicalSize = const Size(1000, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      addTearDown(
+        () => tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        ),
+      );
+
+      final activeChat = reduceChat(
+        reduceChat(
+          chatFixture(active: false),
+          ChatTurnStartedAction(
+            turnId: 'turn-2',
+            startedAt: '2026-10-01T00:01:00Z',
+            message: userMessage('Fix login'),
+          ),
+        ),
+        const ChatResponsePartAction(
+          turnId: 'turn-2',
+          part: MarkdownResponsePart(id: 'p-1', content: 'Working on it...'),
+        ),
+      );
+      final initialState = HostState(
+        status: ConnectionStatus.connected,
+        serverInfo: const Implementation(name: 'pi-agent-host-protocol'),
+        sessions: catalogueFromSummaries([
+          session(
+            '1',
+            directory: 'file:///src/app',
+            title: 'Fix login',
+            status: 24,
+          ),
+        ]),
+        chatChannels: {'ahp-chat:/1': ChannelMirror.snapshot(activeChat)},
+      );
+      final connection = FakeHostConnection(initialState);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: hostOverrides(connection: connection),
+          child: const ShireitouApp(),
+        ),
+      );
+      await tester.pump();
+
+      // Open the working session.
+      await tester.tap(find.text('Fix login'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(WorkingIndicatorRow), findsOneWidget);
+      expect(sharedSteppedClock.active, isTrue);
+
+      // Unfocus the window: stepped animations pause to save CPU.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      expect(sharedSteppedClock.active, isFalse);
+
+      // End the turn while the window is still unfocused: the UI must refresh
+      // without waiting for focus.
+      final completedChat = reduceChat(
+        reduceChat(
+          activeChat,
+          const ChatDeltaAction(
+            turnId: 'turn-2',
+            partId: 'p-1',
+            content: ' All done!',
+          ),
+        ),
+        const ChatTurnCompleteAction(turnId: 'turn-2', duration: 250),
+      );
+      connection.emit(
+        initialState.copyWith(
+          sessions: catalogueFromSummaries([
+            session('1', directory: 'file:///src/app', title: 'Fix login'),
+          ]),
+          chatChannels: {'ahp-chat:/1': ChannelMirror.snapshot(completedChat)},
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byType(WorkingIndicatorRow), findsNothing);
+      expect(find.byType(SteppedSpinner), findsNothing);
+      expect(find.textContaining('All done!'), findsOneWidget);
     });
 
     testWidgets('SteppedSpinner detaches under reduced motion', (tester) async {

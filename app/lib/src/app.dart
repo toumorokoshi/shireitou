@@ -19,6 +19,7 @@ import 'screens/connect_screen.dart';
 import 'screens/sessions_screen.dart';
 import 'session_list/session_filter.dart';
 import 'shortcuts.dart';
+import 'stepped_animation.dart';
 import 'theme/app_theme.dart';
 import 'theme/appearance.dart';
 import 'theme/font_scale.dart';
@@ -104,7 +105,7 @@ class _ShireitouAppState extends ConsumerState<ShireitouApp> {
       themeMode: appearance.mode,
       builder: (context, child) {
         final media = MediaQuery.of(context);
-        return TickerMode(
+        return SteppedAnimationScope(
           enabled: _foreground,
           child: MediaQuery(
             data: media.copyWith(

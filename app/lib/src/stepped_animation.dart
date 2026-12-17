@@ -6,8 +6,8 @@
 /// tree (including all text glyph vertex buffers). Stepping activity spinners
 /// and pulsing dots on a single ref-counted timer at [steppedAnimationInterval]
 /// (4 Hz) cuts continuous raster work by an order of magnitude, and detaching
-/// whenever [TickerMode] is disabled or reduced motion is requested drops idle
-/// timer wakeups to zero.
+/// whenever [TickerMode] or [SteppedAnimationScope] is disabled or reduced
+/// motion is requested drops idle timer wakeups to zero.
 library;
 
 import 'dart:async';
@@ -101,9 +101,39 @@ class SteppedClock extends ChangeNotifier {
 /// The app-wide shared [SteppedClock] for activity spinners and typing dots.
 final sharedSteppedClock = SteppedClock();
 
-/// Rebuilds with [clock]'s tick while [TickerMode] is enabled and reduced
-/// motion is off; detaches from [clock] otherwise so no timer runs in the
-/// background.
+/// Controls whether [SteppedAnimationBuilder] descendants advance their
+/// [SteppedClock].
+///
+/// Use this instead of wrapping the app in [TickerMode] when pausing
+/// animations for unfocused windows: Riverpod 3 observes [TickerMode] and
+/// pauses `Consumer` provider subscriptions while it is disabled, which would
+/// prevent unfocused visible windows from refreshing when turns update or end.
+class SteppedAnimationScope extends InheritedWidget {
+  /// Creates a [SteppedAnimationScope].
+  const SteppedAnimationScope({
+    super.key,
+    required this.enabled,
+    required super.child,
+  });
+
+  /// Whether stepped animations in this subtree should tick.
+  final bool enabled;
+
+  /// Whether stepped animations are enabled for [context] (defaults to true).
+  static bool isEnabledOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<SteppedAnimationScope>()
+          ?.enabled ??
+      true;
+
+  @override
+  bool updateShouldNotify(SteppedAnimationScope oldWidget) =>
+      enabled != oldWidget.enabled;
+}
+
+/// Rebuilds with [clock]'s tick while [TickerMode] and [SteppedAnimationScope]
+/// are enabled and reduced motion is off; detaches from [clock] otherwise so
+/// no timer runs in the background.
 class SteppedAnimationBuilder extends StatefulWidget {
   /// Creates a [SteppedAnimationBuilder].
   const SteppedAnimationBuilder({super.key, required this.builder, this.clock});
@@ -143,6 +173,7 @@ class _SteppedAnimationBuilderState extends State<SteppedAnimationBuilder> {
     super.didChangeDependencies();
     final enabled =
         TickerMode.valuesOf(context).enabled &&
+        SteppedAnimationScope.isEnabledOf(context) &&
         !MediaQuery.disableAnimationsOf(context);
     _syncListening(shouldListen: enabled);
   }

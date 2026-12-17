@@ -1,3 +1,22 @@
+## 2026-12-17: Pause unfocused stepped animations with `SteppedAnimationScope` instead of `TickerMode`
+
+Wrapping `ShireitouApp` in `TickerMode(enabled: _foreground)` paused stepped
+animations when the window lost focus (`AppLifecycleState.inactive`), but
+Riverpod 3 (`flutter_riverpod`) observes `TickerMode` in `Consumer` elements
+and calls `ProviderSubscription.pause()` on every `ref.watch` dependency while
+`TickerMode` is disabled. As a result, an unfocused visible window stopped
+refreshing when turns streamed or finished until the user clicked back into
+the app.
+
+- **Dedicated `SteppedAnimationScope` (`app/lib/src/stepped_animation.dart`, `app/lib/src/app.dart`).**
+  Added an `InheritedWidget` (`SteppedAnimationScope`) that `ShireitouApp`
+  gates on `_foreground` instead of `TickerMode`, and taught
+  `SteppedAnimationBuilder` to require both `TickerMode` and
+  `SteppedAnimationScope`. Unfocused windows still cancel `SteppedClock`'s
+  4 Hz timer for ~0% idle animation CPU, while Riverpod `Consumer` widgets stay
+  subscribed and immediately render turn completions and status changes without
+  needing window focus.
+
 ## 2026-12-16: Render Mermaid fences locally (AV-148)
 
 Replies showed Mermaid diagrams as code. `mermaid_flutter` paints them on
