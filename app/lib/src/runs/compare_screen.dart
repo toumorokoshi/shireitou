@@ -6,7 +6,6 @@ import 'dart:async';
 
 import 'package:ahp_client/ahp_client.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../channels.dart';
@@ -16,6 +15,7 @@ import '../notifications/notifications.dart';
 import '../session_list/status_badges.dart';
 import '../session_list/session_list_view.dart';
 import '../session_detail/session_inputs.dart';
+import '../session_detail/timeline_parts.dart';
 import '../session_detail/todo_list.dart';
 import '../theme/app_theme.dart';
 import 'run_group_store.dart';
@@ -274,7 +274,7 @@ class _LatestReply extends ConsumerWidget {
           if (reply == null)
             const Text('No reply yet.')
           else
-            MarkdownBody(data: reply, selectable: true),
+            SelectionArea(child: MarkdownText(reply)),
         ],
       ),
     );

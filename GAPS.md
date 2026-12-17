@@ -969,3 +969,10 @@ AppImage and the release workflow (see
 - The one-line copy field (`CopyableField`) is used for the pi session ID
   and working-directory paths. Other one-line values (settings, the
   header's detail lines, metadata) have no copy button.
+
+## Mermaid diagrams (AV-148)
+
+- Support follows `mermaid_flutter`, not every Mermaid.js extension. Diagrams
+  that fail to parse or lay out fall back to their source.
+- The diagram is painted, not selectable text. Switch to **Show source**
+  to select part of it. Clipboard actions copy source, not an image.

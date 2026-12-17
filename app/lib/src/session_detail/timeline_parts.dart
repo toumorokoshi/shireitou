@@ -536,6 +536,8 @@ class _RenderInlineCodeBackground extends RenderProxyBox {
   }
 }
 
+final _blockSyntaxes = [ReplyFenceSyntax(), ...mathBlockSyntaxes];
+
 final _markdownBuilders = <String, MarkdownElementBuilder>{
   'pre': _codeBlocks,
   mathTag: _math,
@@ -595,7 +597,7 @@ class MarkdownText extends StatelessWidget {
       data: data,
       styleSheet: markdownStyle(theme, AppColors.of(context)),
       builders: _markdownBuilders,
-      blockSyntaxes: mathBlockSyntaxes,
+      blockSyntaxes: _blockSyntaxes,
       inlineSyntaxes: _inlineSyntaxes(skills, openFile != null),
       onTapLink: (_, href, _) {
         if (href != null) followLink(href, openFile: openFile);

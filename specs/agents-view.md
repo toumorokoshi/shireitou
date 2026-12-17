@@ -230,6 +230,12 @@ be reordered by drag. The reference's "Automations", "+N more" and
 | AV-078 | P2  | TeX math in replies is typeset: display math in `$$…$$` or `\[…\]` and inline math in `$…$` or `\(…\)`, with prices such as "$5" left as text.                                                                                                                                                                                                                                                              |
 | AV-079 | P1  | Pasting rich text (from Google Docs, rich text editors, or web pages) into the composer and inline editor converts HTML into clean Markdown (bullets, numbered lists, headings, links, bold, italic, code), retaining structure. Shift+Cmd/Ctrl+V pastes plain text without conversion.                                                                                                                     |
 
+**Mermaid (AV-148).** In the timeline and when comparing runs, a
+`mermaid` code fence renders as a diagram on the device. Show the source
+until the fence closes and if rendering fails. Wide diagrams scroll
+horizontally. The reader can switch between the diagram and its source;
+"Copy code" copies the source in either view.
+
 **Copying a reply (AV-071)** follows VS Code's chat "Copy" action
 (`workbench.action.chat.copyItem` in the response footer; checked in
 its source, 2026-10-19). It copies the response, not the user's
@@ -515,6 +521,7 @@ hosts (shortcuts, OAuth through `oauth_callback.html`, reconnects); see
 | AV-145 | Done | Mouse tracker assertions fix in `math_view.dart`. |
 | AV-146 | Done | `canReplacePrimaryWorkingDirectory` and `replacePrimaryWorkingDirectoryAction` in `packages/ahp_client/lib/src/working_directory.dart`; "Move to folder…" in the session header's "…" menu (`session_detail_view.dart`) and the session list row menu (`session_list_view.dart`, `sessions_screen.dart`), opening `showDirectoryBrowser` and dispatching `session/workingDirectoryReplaced` when the agent's `capabilities.multipleWorkingDirectories` allows replacing index `0` and no turn is running. Verified in `packages/ahp_client/test/working_directory_test.dart`, `packages/ahp_fake_host/test/fake_host_flows_test.dart`, and `app/test/move_session_folder_test.dart`. |
 | AV-147 | Done | The session details sheet (AV-060, `session_info.dart`, "Session details" in the header's "…" menu) shows a "pi session ID" section for sessions whose `SessionState.provider` is `pi`: the session URI's ID (`sessionIdOf`), which the pi host reuses as the pi session ID that names the session file under `~/.pi/agent/sessions` and that `pi --resume` takes. The ID, and each working-directory path, is a one-line read-only field (`CopyableField` in `copy_button.dart`) with a copy button on the right of the field. Verified in `app/test/session_features_test.dart` ("session details show a pi session ID to copy" and "session details hide the pi session ID for other agents"). |
+| AV-148 | Done | `code_highlight.dart` renders closed Mermaid fences with `mermaid_flutter`. See `app/test/mermaid_test.dart`. |
 
 ## Out of scope (initially)
 

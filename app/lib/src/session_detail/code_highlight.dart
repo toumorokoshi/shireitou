@@ -6,6 +6,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:markdown/markdown.dart' as md;
+import 'package:mermaid_flutter/mermaid_flutter.dart';
 import 'package:re_highlight/languages/bash.dart';
 import 'package:re_highlight/languages/c.dart';
 import 'package:re_highlight/languages/cpp.dart';
@@ -163,9 +164,14 @@ TextStyle codeStyle(BuildContext context) => Theme.of(context)
     );
 
 /// A highlighted code block with its language and a copy button (AV-061).
-class CodeBlock extends StatelessWidget {
+class CodeBlock extends StatefulWidget {
   /// Creates a [CodeBlock] for [code] in [language].
-  const CodeBlock({super.key, required this.code, this.language});
+  const CodeBlock({
+    super.key,
+    required this.code,
+    this.language,
+    this.renderMermaid = false,
+  });
 
   /// The code, without a trailing newline.
   final String code;
@@ -173,10 +179,36 @@ class CodeBlock extends StatelessWidget {
   /// The fence's language, if any.
   final String? language;
 
+  /// Whether this is a complete Mermaid fence (AV-148).
+  final bool renderMermaid;
+
+  @override
+  State<CodeBlock> createState() => _CodeBlockState();
+}
+
+class _CodeBlockState extends State<CodeBlock> {
+  bool _showSource = false;
+  MermaidTheme? _diagramTheme;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // MermaidDiagram re-lays out the scene when given a new theme. Reuse
+    // it as the rest of the reply streams in.
+    _diagramTheme = null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final base = codeStyle(context);
+    final source = Text.rich(
+      highlightCode(
+        widget.code,
+        language: widget.language,
+        base: codeStyle(context),
+        theme: AppColors.of(context).syntax,
+      ),
+    );
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 4),
       decoration: BoxDecoration(
@@ -194,9 +226,25 @@ class CodeBlock extends StatelessWidget {
               padding: const EdgeInsets.only(left: 12),
               child: Row(
                 children: [
-                  Text(language ?? 'code', style: theme.textTheme.labelSmall),
-                  const Spacer(),
-                  CopyButton(text: () => code, tooltip: 'Copy code'),
+                  Expanded(
+                    child: Text(
+                      widget.language ?? 'code',
+                      style: theme.textTheme.labelSmall,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (widget.renderMermaid)
+                    IconButton(
+                      icon: Icon(
+                        _showSource ? Icons.account_tree_outlined : Icons.code,
+                      ),
+                      tooltip: _showSource ? 'Show diagram' : 'Show source',
+                      iconSize: 16,
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () =>
+                          setState(() => _showSource = !_showSource),
+                    ),
+                  CopyButton(text: () => widget.code, tooltip: 'Copy code'),
                 ],
               ),
             ),
@@ -204,19 +252,54 @@ class CodeBlock extends StatelessWidget {
           ScrollSelection(
             child: HorizontalScrollPassthrough(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              child: Text.rich(
-                highlightCode(
-                  code,
-                  language: language,
-                  base: base,
-                  theme: AppColors.of(context).syntax,
-                ),
-              ),
+              child: widget.renderMermaid && !_showSource
+                  ? MermaidDiagram(
+                      source: widget.code,
+                      theme: _diagramTheme ??= MaterialMermaidTheme.fromTheme(
+                        theme,
+                      ),
+                      semanticNodes: true,
+                      keepLastGoodSceneOnError: false,
+                      errorBuilder: (_, _) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SelectionContainer.disabled(
+                            child: Text(
+                              'Could not render diagram',
+                              style: theme.textTheme.labelSmall,
+                            ),
+                          ),
+                          source,
+                        ],
+                      ),
+                    )
+                  : source,
             ),
           ),
         ],
       ),
     );
+  }
+}
+
+/// Markdown accepts EOF as a closing fence. While a reply is streaming,
+/// wait for an actual closer before running Mermaid's synchronous layout.
+class ReplyFenceSyntax extends md.FencedCodeBlockSyntax {
+  static final _marker = RegExp(r'^ {0,3}(`{3,}|~{3,})');
+  static final _closer = RegExp(r'^ {0,3}(`{3,}|~{3,})[ \t]*$');
+
+  @override
+  md.Node parse(md.BlockParser parser) {
+    final opener = parser.current.content;
+    final block = super.parse(parser) as md.Element;
+    if (parser.isDone) {
+      final marker = _marker.firstMatch(opener)![1]!;
+      final last = _closer.firstMatch(parser.lines.last.content)?[1];
+      if (last == null || !last.startsWith(marker)) {
+        block.attributes['unclosed'] = 'true';
+      }
+    }
+    return block;
   }
 }
 
@@ -239,6 +322,13 @@ class CodeBlockBuilder extends MarkdownElementBuilder {
     };
     var text = element.textContent;
     if (text.endsWith('\n')) text = text.substring(0, text.length - 1);
-    return CodeBlock(code: text, language: language);
+    return CodeBlock(
+      code: text,
+      language: language,
+      renderMermaid:
+          language?.toLowerCase() == 'mermaid' &&
+          !element.attributes.containsKey('unclosed') &&
+          text.trim().isNotEmpty,
+    );
   }
 }

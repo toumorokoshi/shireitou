@@ -689,7 +689,13 @@ Dart source); `bin/generate.dart` does the file I/O. See
   token dialog), input request forms, errors, grouped tool calls and the
   working indicator (pulsing dots, a static "…" when
   `MediaQuery.disableAnimationsOf` asks for reduced motion);
-  markdown code blocks go through `code_highlight.dart`.
+  Markdown code blocks go through `code_highlight.dart`. Both the timeline
+  and run comparison use `MarkdownText`. Its `ReplyFenceSyntax` keeps
+  unterminated fences as code while a reply streams. For a closed
+  `mermaid` fence, `CodeBlock` paints a themed `MermaidDiagram` locally
+  inside the same horizontal scroller. The source view and the error
+  fallback use the same text, and the copy button always reads the source
+  (AV-148).
   `timeline_selection.dart` fixes copying a selection in the timeline:
   `LineSelection` (around each row) starts a new line between selected
   widgets on different lines, as Flutter joins them with nothing, and

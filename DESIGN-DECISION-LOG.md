@@ -1,3 +1,16 @@
+## 2026-12-16: Render Mermaid fences locally (AV-148)
+
+Replies showed Mermaid diagrams as code. `mermaid_flutter` paints them on
+Flutter's canvas, so desktop, mobile and web share the renderer without a
+WebView or sending chat content to an external service. Run comparisons
+now use the timeline's `MarkdownText` too.
+
+Markdown treats the end of the input as a closing fence. During streaming
+that would run diagram layout on every partial update. `ReplyFenceSyntax`
+marks unfinished fences so they stay as code until the closer arrives.
+`CodeBlock` keeps the source available for copying, inspection and failed
+renders, and lets wide diagrams scroll like code.
+
 ## 2026-12-13: Use discrete-motion 4 Hz activity indicators (`SteppedSpinner` and `WorkingIndicatorRow`)
 
 Stepping a rotating arc and a sine-wave dot pulse at 4 Hz (`250 ms`) felt

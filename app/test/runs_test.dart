@@ -4,7 +4,6 @@ library;
 
 import 'package:ahp_client/ahp_client.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +11,7 @@ import 'package:shireitou/src/app.dart';
 import 'package:shireitou/src/hosts/open_hosts.dart';
 import 'package:shireitou/src/prefs.dart';
 import 'package:shireitou/src/runs/run_groups.dart';
+import 'package:shireitou/src/session_detail/timeline_parts.dart';
 
 import 'fake_connection.dart';
 import 'fixtures.dart';
@@ -212,7 +212,7 @@ void main() {
     expect(find.text('Run 1 · Pi · Fast'), findsOneWidget);
     expect(find.text('Run 2 · Pi · Smart'), findsOneWidget);
     expect(find.text('+3 −1 · 1 file'), findsNWidgets(2));
-    expect(find.byType(MarkdownBody), findsNWidgets(2));
+    expect(find.byType(MarkdownText), findsNWidgets(2));
     expect(find.text('Archive the others'), findsNothing);
 
     await tester.tap(find.text('Pick this run').last);

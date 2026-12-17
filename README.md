@@ -21,7 +21,9 @@ The requirements are in [specs/agents-view.md](specs/agents-view.md).
 
 ### Replies and tool calls
 
-- Streams replies with highlighted code and typeset TeX math.
+- Streams replies with highlighted code, typeset TeX math and Mermaid diagrams.
+  A `mermaid` code fence renders locally when it closes. Use **Show source**
+  to read the diagram's text or **Copy code** to copy it.
 - Timestamps each turn. Copies a reply as markdown or as HTML.
 - Copies a selection with its links and formatting as rich text, which pastes into mail, docs and chat. Copies a link from the right-click dialog.
 - Folds each turn's tool calls into one "Completed N steps" line. Similar calls are grouped, and each call shows roughly how long it ran. The app times the calls itself because the protocol does not report durations.
