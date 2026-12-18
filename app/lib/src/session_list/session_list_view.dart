@@ -86,12 +86,14 @@ class SessionListView extends StatelessWidget {
     this.pinned = const [],
     this.chats = const [],
     this.folders = const [],
+    this.pinnedFolders = const {},
     this.hostLabels = const {},
     this.agents = const {},
     this.collapsed = const {},
     this.onToggle,
     this.selected,
     this.onNewSession,
+    this.onPinFolder,
     this.openInEditor,
     this.onMoveFolder,
     this.now,
@@ -114,6 +116,9 @@ class SessionListView extends StatelessWidget {
 
   /// The workspace folders, already grouped, sorted and ordered.
   final List<FolderGroup> folders;
+
+  /// Ids of the folders pinned to the sidebar even when empty.
+  final Set<String> pinnedFolders;
 
   /// The labels of the hosts by key when several are open
   /// ([hostLabelsOf]), shown on rows and folder headers.
@@ -148,6 +153,10 @@ class SessionListView extends StatelessWidget {
   /// Starts a session in a folder (the header's "+" button); no button
   /// when null.
   final ValueChanged<FolderGroup>? onNewSession;
+
+  /// Pins or unpins a folder so it stays visible even without active
+  /// sessions; no pin action when null.
+  final void Function(FolderGroup group, bool pinned)? onPinFolder;
 
   /// Opens a folder (with its absolute path) in the code editor (AV-015),
   /// with the button's and menu item's label; neither shows when null or
@@ -205,8 +214,12 @@ class SessionListView extends StatelessWidget {
         hostLabel: hostLabel,
         collapsed: collapsed,
         dense: dense,
-        onToggle: onToggle == null ? null : () => onToggle!(group.id),
+        pinned: pinnedFolders.contains(group.id),
+        onToggle: onToggle == null || group.sessions.isEmpty
+            ? null
+            : () => onToggle!(group.id),
         onNewSession: onNewSession == null ? null : () => onNewSession!(group),
+        onPin: onPinFolder == null ? null : (pin) => onPinFolder!(group, pin),
         openInEditor: switch ((openInEditor, editorFolder(group.key))) {
           ((:final label, :final open), final folder?) => (
             label: label,
@@ -625,15 +638,20 @@ class _FolderHeader extends StatelessWidget {
     required this.dense,
     required this.index,
     required this.count,
+    this.pinned = false,
     this.hostLabel,
     this.onToggle,
     this.onNewSession,
+    this.onPin,
     this.openInEditor,
     this.onMove,
   });
 
   /// The folder and its sessions.
   final FolderGroup group;
+
+  /// Whether this folder is pinned to stay visible even when empty.
+  final bool pinned;
 
   /// The folder's host when several hosts are open.
   final String? hostLabel;
@@ -656,6 +674,9 @@ class _FolderHeader extends StatelessWidget {
   /// Starts a session in the folder (the "+" button).
   final VoidCallback? onNewSession;
 
+  /// Pins or unpins the folder.
+  final ValueChanged<bool>? onPin;
+
   /// Opens the folder in the code editor (a hover button and a menu
   /// item), with their label.
   final ({String label, VoidCallback open})? openInEditor;
@@ -664,8 +685,10 @@ class _FolderHeader extends StatelessWidget {
   /// second.
   final void Function(int from, int to)? onMove;
 
-  /// The items of the folder's menu: [openInEditor] and [_moves].
+  /// The items of the folder's menu: [onPin], [openInEditor] and [_moves].
   Map<String, VoidCallback> get _menu => {
+    if (onPin case final onPin?)
+      folderPinLabel(pinned: pinned): () => onPin(!pinned),
     if (openInEditor case (:final label, :final open)) label: open,
     ..._moves,
   };
@@ -702,6 +725,7 @@ class _FolderHeader extends StatelessWidget {
 
   Widget _row({required bool interactive, bool active = false}) {
     final onNewSession = this.onNewSession;
+    final onPin = this.onPin;
     final openInEditor = this.openInEditor;
     final movable = interactive && _moves.isNotEmpty;
     // Touch layouts have no hover, so their "+" always shows.
@@ -718,12 +742,31 @@ class _FolderHeader extends StatelessWidget {
       mouseCursor: movable && dense ? SystemMouseCursors.grab : null,
       semanticsActions: interactive && _menu.isNotEmpty ? _menu : null,
       actions: [
+        if (pinned && !showActions && interactive)
+          Builder(
+            builder: (context) => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Icon(
+                AppIcons.pin,
+                size: 12,
+                color: AppColors.of(context).mutedText,
+                semanticLabel: 'Pinned folder',
+              ),
+            ),
+          ),
         if (showActions && dense && openInEditor != null)
           _RowButton(
             tooltip: openInEditor.label,
             icon: AppIcons.vscode,
             dense: dense,
             onPressed: openInEditor.open,
+          ),
+        if (showActions && onPin != null)
+          _RowButton(
+            tooltip: folderPinLabel(pinned: pinned),
+            icon: pinned ? AppIcons.unpin : AppIcons.pin,
+            dense: dense,
+            onPressed: () => onPin(!pinned),
           ),
         if (showActions && onNewSession != null)
           _RowButton(
@@ -1048,6 +1091,10 @@ const markDoneLabel = 'Mark as done';
 /// The pin action's label for a session that is [pinned] or not
 /// (AV-028).
 String pinLabel({required bool pinned}) => pinned ? 'Unpin' : 'Pin to top';
+
+/// The pin action's label for a workspace folder that is [pinned] or not.
+String folderPinLabel({required bool pinned}) =>
+    pinned ? 'Unpin folder' : 'Pin folder';
 
 /// A folder's repository and branch when the host reports them, and its
 /// full path, shown when the pointer rests on its header.

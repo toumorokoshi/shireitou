@@ -514,7 +514,12 @@ AppImage and the release workflow (see
   "Move up" and "Move down" through the handle that shows when the
   folder header has focus on medium and wide layouts; on compact layouts
   only touch (long press) and screen reader actions move folders. The
-  Pinned and Chats sections cannot be moved. Only the open hosts' sessions
+  Pinned and Chats sections cannot be moved. Pinned folders
+  (`pinned_folders`) are kept on this device only (not synced), stay
+  hidden while a search query is active when they have no matching
+  sessions, and `"Pin folder…"` in the `"…"` menu (which opens
+  `DirectoryBrowser`) is not covered by an end-to-end widget test. Only
+  the open hosts' sessions
   are listed; remembered hosts that are not open are listed under Recent
   hosts on the "Add host…" page. Folders do not narrow the list
   (collapsing the others or the `repo:` qualifier does). The other

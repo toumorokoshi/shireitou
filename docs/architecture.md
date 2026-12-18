@@ -538,8 +538,10 @@ Dart source); `bin/generate.dart` does the file I/O. See
   background work (shells, subagents, or summary counts).
   `folder_order.dart` orders folders by the user's order
   (`orderFolders`) and moves one (`movedFolder`) across hosts;
-  `sidebar_store.dart` keeps that order and the collapsed sections on
-  this device with `PrefsStore`. `session_list_view.dart` renders the
+  `pinned_folders.dart` (`withPinnedFolder`, `withPinnedFolders`) keeps
+  pinned folders visible even when they have no active sessions;
+  `sidebar_store.dart` keeps that order, the pinned folders, and the
+  collapsed sections on this device with `PrefsStore`. `session_list_view.dart` renders the
   rows lazily (56 px two-line rows on medium and wide layouts,
   touch-sized ones on compact layouts): section headers with an
   attention dot, folder headers that drag onto other folder headers to

@@ -67,7 +67,7 @@ Rules:
   counts, AV-092). Its "+" button (on hover with a pointer) starts a
   new session in that folder.
 - Folders are sorted by their most recently modified session. Empty folders
-  are hidden.
+  are hidden unless pinned (`pinned_folders`).
 - Grouping is a pure function `(List<SessionSummary>) -> List<FolderGroup>`
   with unit tests covering the worktree cases.
 
@@ -119,6 +119,10 @@ same sections.
     with a folder icon. The same path on two hosts is two sections; with
     several hosts open, the header shows the host's label after the name.
     The tooltip on the name shows the repository, branch and full path.
+    Folders can be pinned (from the folder header's hover button or
+    menu, or via "Pin folder…" in the sidebar's "…" menu) so they stay
+    visible even when they have no active sessions (except when a search
+    query is active).
 - **Section headers** are an icon and text, with no counts: a small dot
   when a session in the section needs attention, and a chevron while
   collapsed. A tap collapses or expands the section. A folder's header

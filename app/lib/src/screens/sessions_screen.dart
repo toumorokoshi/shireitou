@@ -23,6 +23,7 @@ import '../offline_outbox.dart';
 import '../session_detail/editable_title.dart';
 import '../session_detail/session_detail_view.dart';
 import '../session_list/folder_grouping.dart';
+import '../session_list/pinned_folders.dart';
 import '../session_list/pinned_sessions.dart';
 import '../session_list/pinned_store.dart';
 import '../session_list/session_filter.dart';
@@ -607,6 +608,30 @@ class _SessionsScreenState extends ConsumerState<SessionsScreen> {
     if (action != null) _dispatchToSession(session, action);
   }
 
+  /// Picks a folder on [host] and pins it to the sidebar so it stays
+  /// visible even with no active sessions.
+  Future<void> _pinFolder(String host) async {
+    final initial =
+        recentFolders(
+          ref.read(allSessionsProvider),
+          host,
+          max: 1,
+        ).firstOrNull ??
+        '/';
+    final chosen = await showDirectoryBrowser(
+      context,
+      host: host,
+      initial: initial,
+    );
+    if (chosen == null || !mounted) return;
+    await ref
+        .read(pinnedFoldersProvider.notifier)
+        .change(
+          (ids) =>
+              withPinnedFolder(ids, folderId(host, chosen), isPinned: true),
+        );
+  }
+
   void _toggleSelected(SessionRef session) => setState(() {
     final selection = {...?_selection};
     if (!selection.remove(session)) selection.add(session);
@@ -651,16 +676,27 @@ class _SessionsScreenState extends ConsumerState<SessionsScreen> {
             matchesQuery(s, query, hostLabel: labels[s.host]))
           s,
     ];
+    final pinnedFolders = ref.watch(pinnedFoldersProvider);
     final (:pinned, :rest) = splitPinned(
       ref.watch(pinnedSessionsProvider),
       shown,
     );
     final chats = chatSessions(rest, sort: _sort);
+    final grouped = groupHostSessions([
+      for (final s in rest)
+        if (folderKeyOf(s.summary) != null) s,
+    ], sort: _sort);
+    final withPinned = query.isEmpty
+        ? withPinnedFolders(
+            grouped,
+            pinnedFolders,
+            openHosts: {for (final h in hosts) h.key},
+            hostFilter: hostFilter,
+            allSessions: onHost,
+          )
+        : grouped;
     final groups = _groups = orderFolders(
-      groupHostSessions([
-        for (final s in rest)
-          if (folderKeyOf(s.summary) != null) s,
-      ], sort: _sort),
+      withPinned,
       ref.watch(folderOrderProvider),
     );
     _pinned = [for (final s in pinned) s.ref];
@@ -808,6 +844,7 @@ class _SessionsScreenState extends ConsumerState<SessionsScreen> {
                       ref.read(openHostsProvider.notifier).retry(host),
                   onRemove: (host) =>
                       ref.read(openHostsProvider.notifier).disconnect(host),
+                  onPinFolder: (host) => unawaited(_pinFolder(host)),
                   onEditorSettings: editorSupported
                       ? (key) => _withOpenHost(
                           key,
@@ -869,6 +906,7 @@ class _SessionsScreenState extends ConsumerState<SessionsScreen> {
                   pinned: pinned,
                   chats: chats,
                   folders: groups,
+                  pinnedFolders: pinnedFolders.toSet(),
                   hostLabels: hostLabelsOf(hosts),
                   agents: agents,
                   emptyText: onHost.isEmpty ? noSessionsText : noMatchText,
@@ -883,6 +921,11 @@ class _SessionsScreenState extends ConsumerState<SessionsScreen> {
                   onSelect: _select,
                   onNewSession: (group) =>
                       _newSession(host: group.host, directory: group.key),
+                  onPinFolder: (group, pin) => ref
+                      .read(pinnedFoldersProvider.notifier)
+                      .change(
+                        (ids) => withPinnedFolder(ids, group.id, isPinned: pin),
+                      ),
                   openInEditor: editorSupported
                       ? (
                           label: openInEditorLabel(
@@ -1264,6 +1307,7 @@ class _HostsMenu extends StatelessWidget {
     required this.onReconnectHost,
     required this.onRetry,
     required this.onRemove,
+    required this.onPinFolder,
     this.onEditorSettings,
   });
 
@@ -1296,6 +1340,9 @@ class _HostsMenu extends StatelessWidget {
 
   /// Closes a host that is not connected, by key.
   final ValueChanged<String> onRemove;
+
+  /// Picks a folder on a host and pins it to the sidebar, by key.
+  final ValueChanged<String> onPinFolder;
 
   /// Edits the editor a host's folders open in, by key; no item when
   /// null.
@@ -1343,6 +1390,12 @@ class _HostsMenu extends StatelessWidget {
             child: Text('Remove ${host.label}'),
           ),
         ],
+        if (host.live)
+          MenuItemButton(
+            leadingIcon: const Icon(AppIcons.pin),
+            onPressed: () => onPinFolder(host.key),
+            child: const Text('Pin folder…'),
+          ),
         if (onEditorSettings != null)
           MenuItemButton(
             leadingIcon: const Icon(AppIcons.vscode),
@@ -1365,6 +1418,9 @@ class _HostsMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final notConnected = hosts.any((h) => h.status == ConnectionStatus.failed);
     final narrowed = hosts.where((h) => h.key == hostFilter).firstOrNull;
+    final pinTarget = narrowed != null
+        ? (narrowed.live ? narrowed : null)
+        : (hosts.length == 1 && hosts.first.live ? hosts.first : null);
     return MenuAnchor(
       menuChildren: [
         MenuItemButton(
@@ -1372,6 +1428,12 @@ class _HostsMenu extends StatelessWidget {
           onPressed: onSelect,
           child: const Text('Select'),
         ),
+        if (pinTarget != null)
+          MenuItemButton(
+            leadingIcon: const Icon(AppIcons.pin),
+            onPressed: () => onPinFolder(pinTarget.key),
+            child: const Text('Pin folder…'),
+          ),
         MenuItemButton(
           leadingIcon: const Icon(Icons.add_link),
           onPressed: onAddHost,

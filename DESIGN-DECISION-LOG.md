@@ -1,3 +1,30 @@
+## 2026-12-18: Pin workspace folders (projects) to the sidebar even with no active sessions
+
+Users may want to keep key projects visible in the left-hand sidebar
+(for example to click "+" and start a new session or open them in an
+editor) even when all of their sessions are archived, pinned into the
+Pinned section, or none exist yet.
+
+- **Pure folder-pin helpers (`app/lib/src/session_list/pinned_folders.dart`).**
+  Added `folderId`, `parseFolderId`, `withPinnedFolder`, and
+  `withPinnedFolders`, mirroring `pinned_sessions.dart`.
+  `withPinnedFolders` synthesizes empty `FolderGroup`s for pinned folders
+  on open hosts (respecting `hostFilter`), populates `repo`/`branch`/`project`
+  from the most recent session in `allSessions` when available, and places
+  pinned folders before unpinned unplaced folders so `orderFolders` still
+  honours any user-dragged `folder_order`. Empty pinned folders are omitted
+  while a search query is active so `"No sessions match."` continues to work.
+- **Per-device persistence (`app/lib/src/session_list/sidebar_store.dart`).**
+  Added `pinnedFoldersProvider` backed by `StoredIds('pinned_folders')`.
+- **UI entry points (`session_list_view.dart`, `sessions_screen.dart`).**
+  `_FolderHeader` exposes pin/unpin on hover (and always on touch layouts)
+  and in its context/handle/semantics menu, shows a muted pin icon when
+  pinned, and skips collapsing when `group.sessions.isEmpty` (`session_tree.dart`
+  also keeps empty folders uncollapsed). `_HostsMenu` adds `"Pin folder…"`
+  (top-level when a single live host or `hostFilter` is active, and in
+  each live host's submenu) to pick and pin any directory via
+  `showDirectoryBrowser`.
+
 ## 2026-12-17: Pause unfocused stepped animations with `SteppedAnimationScope` instead of `TickerMode`
 
 Wrapping `ShireitouApp` in `TickerMode(enabled: _foreground)` paused stepped

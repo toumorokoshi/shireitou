@@ -8,11 +8,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../layout.dart';
 import '../prefs.dart';
 import 'folder_order.dart';
+import 'pinned_folders.dart';
 
 /// The ids of the folders the user dragged into place, in order
 /// ([orderFolders]).
 final folderOrderProvider = NotifierProvider<StoredIds, List<String>>(
   () => StoredIds('folder_order'),
+);
+
+/// The ids of the workspace folders the user pinned to the sidebar
+/// ([withPinnedFolders]).
+final pinnedFoldersProvider = NotifierProvider<StoredIds, List<String>>(
+  () => StoredIds(pinnedFoldersKey),
 );
 
 /// The ids of the collapsed sections and folders in the sidebar

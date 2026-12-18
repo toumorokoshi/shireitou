@@ -137,7 +137,7 @@ List<SidebarRow> sidebarRows({
     for (final group in folders) ...[
       FolderRow(
         group,
-        collapsed: collapsed.contains(group.id),
+        collapsed: group.sessions.isNotEmpty && collapsed.contains(group.id),
         hostLabel: hostLabels[group.host],
       ),
       if (!collapsed.contains(group.id))
