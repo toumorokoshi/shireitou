@@ -206,13 +206,28 @@ now)` takes every state the client publishes (each action is its own
   `isTransientConnectError` says retrying can fix (unreachable, dropped,
   timed out; not a JSON-RPC error, a refused token or TLS), sending
   `initialize` instead of `reconnect` until the host has initialized
-  once. `checkConnection()` ends the backoff wait early, or pings a
-  connected host at once; the app calls it both on foreground resume and
+  once. `checkConnection({bool fast = false})` ends the backoff wait early,
+  or pings a connected host at once; the app calls it on foreground resume,
   when `NetworkChangeMonitor` detects an interface or browser `online`
-  change while any host is reconnecting.
+  change while any host is reconnecting, and with `fast: true` when
+  `SystemWakeMonitor` receives macOS `NSWorkspace.didWakeNotification`
+  (`dev.shireitou.shireitou/system_wake`). A fast wake probe uses a short
+  timeout (`effectiveWakePingTimeout`, ≤ 5 s), runs independently of any
+  in-flight pre-sleep ping, and reconnects after a single missed ping.
+- **Subscription refcounting (`subscriptions.dart`, `client.dart`):**
+  `AhpClient.subscribe` refuses calls when no socket is open (`StateError`),
+  rolls back the refcount on failed `subscribe` RPCs (and `openSession`
+  releases the session channel if subscribing to its default chat fails),
+  and records each subscribed channel's `ChannelKind` so `applyInitializeResult`
+  and `applyReconnectResult` mirror snapshots even for channels not yet
+  present in mirror maps. `SessionDetailView`, `ChannelSubscriber`, and
+  `HostConnection._drainWarmQueue` track active subscriptions so retries on
+  reconnect never double-acquire or leak refcounts.
 - **Liveness and link health (`link_health.dart`):** while connected the
   client sends `ping` every `pingInterval` (15 s) and tracks an
-  exponentially smoothed RTT (`updateSmoothedRtt`) published as
+  exponentially smoothed RTT (`updateSmoothedRtt`, measured with a
+  monotonic `Stopwatch` and filtered through `validRttSample` so pings
+  straddling sleep cannot poison the estimate) published as
   `HostState.latencyMs` (cleared on `close()`). Ping timeouts
   (`effectivePingTimeout`, 10 s base up to 45 s) and pending-action
   timeouts (`effectivePendingActionTimeout`, 30 s base up to 90 s) scale

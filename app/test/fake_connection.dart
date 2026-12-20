@@ -101,7 +101,7 @@ class FakeHostConnection extends HostConnection {
   }
 
   @override
-  void checkConnection() => checks++;
+  void checkConnection({bool fast = false}) => checks++;
 
   @override
   void forceReconnect() => forceReconnects++;

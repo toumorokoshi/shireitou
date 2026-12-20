@@ -47,6 +47,7 @@ class ChannelSubscriber extends ConsumerStatefulWidget {
 class _ChannelSubscriberState extends ConsumerState<ChannelSubscriber> {
   late final HostConnection _connection;
   bool _failed = false;
+  String? _subscribedChannel;
 
   @override
   void initState() {
@@ -55,16 +56,31 @@ class _ChannelSubscriberState extends ConsumerState<ChannelSubscriber> {
     _subscribe(widget.channel, widget.kind);
   }
 
+  void _releaseCurrent() {
+    final current = _subscribedChannel;
+    if (current == null) return;
+    _subscribedChannel = null;
+    _connection.unsubscribe(current);
+  }
+
   void _subscribe(String channel, ChannelKind kind) {
     _failed = false;
     unawaited(
-      Future(() => _connection.subscribe(channel, kind))
-          .catchError((Object error) {
-            _log.info('could not subscribe to $channel: $error');
-            if (mounted && widget.channel == channel) {
-              setState(() => _failed = true);
-            }
-          }),
+      Future(() => _connection.subscribe(channel, kind)).then(
+        (_) {
+          if (!mounted || widget.channel != channel) {
+            _connection.unsubscribe(channel);
+            return;
+          }
+          _subscribedChannel = channel;
+        },
+        onError: (Object error) {
+          _log.info('could not subscribe to $channel: $error');
+          if (mounted && widget.channel == channel) {
+            setState(() => _failed = true);
+          }
+        },
+      ),
     );
   }
 
@@ -72,14 +88,14 @@ class _ChannelSubscriberState extends ConsumerState<ChannelSubscriber> {
   void didUpdateWidget(ChannelSubscriber old) {
     super.didUpdateWidget(old);
     if (old.channel != widget.channel || old.kind != widget.kind) {
-      _connection.unsubscribe(old.channel);
+      _releaseCurrent();
       _subscribe(widget.channel, widget.kind);
     }
   }
 
   @override
   void dispose() {
-    _connection.unsubscribe(widget.channel);
+    _releaseCurrent();
     super.dispose();
   }
 
@@ -89,7 +105,9 @@ class _ChannelSubscriberState extends ConsumerState<ChannelSubscriber> {
       previous,
       next,
     ) {
-      if (next == ConnectionStatus.connected && _failed) {
+      if (next == ConnectionStatus.connected &&
+          _failed &&
+          _subscribedChannel == null) {
         setState(() => _failed = false);
         _subscribe(widget.channel, widget.kind);
       }

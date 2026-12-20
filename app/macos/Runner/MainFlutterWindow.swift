@@ -3,6 +3,14 @@ import FlutterMacOS
 import window_manager
 
 class MainFlutterWindow: NSWindow {
+  private var wakeObserver: NSObjectProtocol?
+
+  deinit {
+    if let wakeObserver {
+      NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+    }
+  }
+
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
     let windowFrame = self.frame
@@ -11,6 +19,7 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
     RichClipboard.register(messenger: flutterViewController.engine.binaryMessenger)
+    wakeObserver = SystemWake.register(messenger: flutterViewController.engine.binaryMessenger)
 
     // The app draws its own title bar (AV-091, lib/src/title_bar/): the
     // native one is transparent and the content runs under it. An empty
@@ -63,6 +72,22 @@ enum RichClipboard {
       default:
         result(FlutterMethodNotImplemented)
       }
+    }
+  }
+}
+
+/// System wake notifications (`lib/src/system_wake.dart`): notifies Dart on
+/// `NSWorkspace.didWakeNotification` over `dev.shireitou.shireitou/system_wake`.
+enum SystemWake {
+  static func register(messenger: FlutterBinaryMessenger) -> NSObjectProtocol {
+    let channel = FlutterMethodChannel(
+      name: "dev.shireitou.shireitou/system_wake", binaryMessenger: messenger)
+    return NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.didWakeNotification,
+      object: nil,
+      queue: .main
+    ) { _ in
+      channel.invokeMethod("didWake", arguments: nil)
     }
   }
 }

@@ -900,5 +900,104 @@ void main() {
         expect(client.state.sessionChannels['pi:/a']!.state.title, bigTitle);
       },
     );
+
+    test('subscribe while disconnected does not leak refcounts and recovers after connect', () async {
+      await expectLater(
+        client.openSession('pi:/a'),
+        throwsA(isA<StateError>()),
+      );
+      await client.connect();
+      final chat = await client.openSession('pi:/a');
+      expect(chat, 'ahp-chat:/a');
+      expect(client.state.sessionChannels['pi:/a'], isNotNull);
+      expect(client.state.chatChannels['ahp-chat:/a'], isNotNull);
+    });
+
+    test('failed subscribe and partial openSession roll back refcounts so retry succeeds', () async {
+      await client.connect();
+      var failChat = true;
+      host.onSubscribe = (channel) {
+        if (channel == 'ahp-chat:/a' && failChat) {
+          throw RpcException(-32000, 'transient failure');
+        }
+        return _snapshots[channel];
+      };
+
+      await expectLater(
+        client.openSession('pi:/a'),
+        throwsA(isA<RpcException>()),
+      );
+      // Session refcount was rolled back when chat subscribe failed.
+      expect(client.state.sessionChannels.containsKey('pi:/a'), isFalse);
+      expect(client.state.chatChannels.containsKey('ahp-chat:/a'), isFalse);
+
+      failChat = false;
+      final chat = await client.openSession('pi:/a');
+      expect(chat, 'ahp-chat:/a');
+      expect(client.state.sessionChannels['pi:/a'], isNotNull);
+      expect(client.state.chatChannels['ahp-chat:/a'], isNotNull);
+
+      // Live action envelopes now update the mirrored chat.
+      host.peers.single.sendNotification('action', {
+        'channel': 'ahp-chat:/a',
+        'action': _turnStarted('t-after-retry'),
+        'serverSeq': 10,
+      });
+      await _settle();
+      expect(
+        client.state.chatChannels['ahp-chat:/a']!.state.activeTurn?.id,
+        't-after-retry',
+      );
+    });
+
+    test('applyReconnectResult mirrors snapshots using channelKinds when unmirrored', () {
+      const initial = HostState(status: ConnectionStatus.reconnecting);
+      final next = applyReconnectResult(
+        initial,
+        ReconnectSnapshotResult(
+          snapshots: [
+            Snapshot.fromJson(_snapshots['pi:/a']! as Map<String, Object?>),
+            Snapshot.fromJson(
+              _snapshots['ahp-chat:/a']! as Map<String, Object?>,
+            ),
+          ],
+        ),
+        clientId: 'test-client',
+        channelKinds: const {
+          'pi:/a': ChannelKind.session,
+          'ahp-chat:/a': ChannelKind.chat,
+        },
+      );
+      expect(next.sessionChannels['pi:/a'], isNotNull);
+      expect(next.chatChannels['ahp-chat:/a'], isNotNull);
+    });
+
+    test('checkConnection(fast: true) reconnects on a single missed ping even with a slow ping in flight', () async {
+      client = newClient(
+        pingInterval: const Duration(milliseconds: 25),
+        pingTimeout: const Duration(milliseconds: 40),
+        pingMaxMisses: 2,
+      );
+      var dropPings = false;
+      host.onPing = () => dropPings ? Completer<void>().future : null;
+      await client.connect();
+      expect(host.opens, 1);
+
+      // Start a hung regular ping, then trigger a fast wake probe.
+      dropPings = true;
+      client.checkConnection();
+      client.checkConnection(fast: true);
+
+      // Fast wake probe reconnects on a single miss without waiting for
+      // pingMaxMisses (2).
+      dropPings = false;
+      await client.states.firstWhere(
+        (s) => s.status == ConnectionStatus.reconnecting,
+      );
+      await client.states.firstWhere(
+        (s) => s.status == ConnectionStatus.connected,
+      );
+      expect(host.opens, 2);
+    });
   });
 }

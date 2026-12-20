@@ -272,19 +272,26 @@ HostState applyDispatchedAction(
 );
 
 /// Applies the `initialize` result: version, server info and snapshots.
-HostState applyInitializeResult(HostState state, InitializeResult result) =>
-    result.snapshots.fold(
-      state.copyWith(
-        protocolVersion: result.protocolVersion,
-        serverInfo: result.serverInfo,
-        defaultDirectory: result.defaultDirectory,
-        completionTriggerCharacters:
-            result.completionTriggerCharacters ?? const [],
-        serverSeq: result.serverSeq,
-        error: null,
-      ),
-      (state, snapshot) => applySnapshot(state, snapshot),
-    );
+///
+/// [channelKinds] supplies the [ChannelKind] for subscribed channels whose
+/// mirrors are not yet present in [state], so initial snapshots for channels
+/// subscribed before or during a reconnect are mirrored instead of ignored.
+HostState applyInitializeResult(
+  HostState state,
+  InitializeResult result, {
+  Map<String, ChannelKind> channelKinds = const {},
+}) => result.snapshots.fold(
+  state.copyWith(
+    protocolVersion: result.protocolVersion,
+    serverInfo: result.serverInfo,
+    defaultDirectory: result.defaultDirectory,
+    completionTriggerCharacters: result.completionTriggerCharacters ?? const [],
+    serverSeq: result.serverSeq,
+    error: null,
+  ),
+  (state, snapshot) =>
+      applySnapshot(state, snapshot, channelKinds[snapshot.resource]),
+);
 
 /// Applies an `action` notification received by the client [clientId].
 ///
@@ -336,6 +343,7 @@ HostState applyReconnectResult(
   HostState state,
   ReconnectResult result, {
   required String clientId,
+  Map<String, ChannelKind> channelKinds = const {},
 }) => applyMissingChannels(switch (result) {
   ReconnectReplayResult(:final actions) => actions.fold(
     state,
@@ -343,7 +351,8 @@ HostState applyReconnectResult(
   ),
   ReconnectSnapshotResult(:final snapshots) => snapshots.fold(
     state,
-    (state, snapshot) => applySnapshot(state, snapshot),
+    (state, snapshot) =>
+        applySnapshot(state, snapshot, channelKinds[snapshot.resource]),
   ),
   // The client runs `initialize` again instead.
   ReconnectResultUnknown() => state,

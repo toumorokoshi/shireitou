@@ -20,6 +20,7 @@ import 'screens/sessions_screen.dart';
 import 'session_list/session_filter.dart';
 import 'shortcuts.dart';
 import 'stepped_animation.dart';
+import 'system_wake.dart';
 import 'theme/app_theme.dart';
 import 'theme/appearance.dart';
 import 'theme/font_scale.dart';
@@ -142,6 +143,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   late final AppLifecycleListener _lifecycle;
   late final NetworkChangeMonitor _networkMonitor;
   StreamSubscription<void>? _networkSub;
+  StreamSubscription<void>? _wakeSub;
 
   @override
   void initState() {
@@ -155,10 +157,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     _networkSub = _networkMonitor.onChange.listen(
       (_) => ref.read(openHostsProvider.notifier).checkConnections(),
     );
+    _wakeSub = ref
+        .read(systemWakeMonitorProvider)
+        .onWake
+        .listen(
+          (_) =>
+              ref.read(openHostsProvider.notifier).checkConnections(fast: true),
+        );
   }
 
   @override
   void dispose() {
+    unawaited(_wakeSub?.cancel());
     unawaited(_networkSub?.cancel());
     _networkMonitor.stop();
     _lifecycle.dispose();

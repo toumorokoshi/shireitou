@@ -55,10 +55,12 @@ class OpenHosts extends Notifier<List<SavedHost>> {
   }
 
   /// Retries every reconnecting host now and pings the connected ones,
-  /// for when the app returns to the foreground.
-  void checkConnections() {
+  /// for when the app returns to the foreground or wakes from sleep.
+  void checkConnections({bool fast = false}) {
     for (final host in state) {
-      ref.read(hostConnectionProvider(host.key).notifier).checkConnection();
+      ref
+          .read(hostConnectionProvider(host.key).notifier)
+          .checkConnection(fast: fast);
     }
   }
 

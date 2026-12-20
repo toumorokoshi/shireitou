@@ -169,11 +169,15 @@ class AhpClient {
   final _random = math.Random();
   Timer? _pingTimer;
   bool _pingInFlight = false;
+  bool _wakeProbeInFlight = false;
   int _missedPings = 0;
   DateTime? _lastInboundAt;
   Duration? _smoothedRtt;
   HostState _state = const HostState();
   SubscriptionCounts _subscriptions = const {rootChannel: 1};
+  Map<String, ChannelKind> _subscriptionKinds = const {
+    rootChannel: ChannelKind.root,
+  };
 
   /// Channels [release]d while they had background work; each keeps one
   /// subscription until the work ends.
@@ -232,7 +236,9 @@ class AhpClient {
     try {
       final peer = await _open(generation);
       final result = await _initialize(peer, _subscriptions.keys.toList());
-      _set(applyInitializeResult(_state, result));
+      _set(
+        applyInitializeResult(_state, result, channelKinds: _subscriptionKinds),
+      );
       await _loadSessions(peer);
       _set(_state.copyWith(status: ConnectionStatus.connected));
       _startPings(peer);
@@ -255,15 +261,21 @@ class AhpClient {
 
   /// Checks the connection now instead of waiting: while reconnecting the
   /// next attempt starts at once, and while connected a liveness `ping` is
-  /// sent. For when the app returns to the foreground or the network comes
-  /// back, after the backoff may have grown to its cap.
-  void checkConnection() {
+  /// sent. For when the app returns to the foreground, the device wakes from
+  /// sleep, or the network comes back, after the backoff may have grown to
+  /// its cap.
+  ///
+  /// When [fast] is true (for example right after system wake), the liveness
+  /// probe uses a short timeout (`effectiveWakePingTimeout`), does not wait
+  /// behind an already in-flight pre-sleep ping, and reconnects on the first
+  /// missed ping.
+  void checkConnection({bool fast = false}) {
     if (_closed) return;
     if (_reconnecting) {
       _endBackoff();
     } else if (_peer case final peer?
         when _state.status == ConnectionStatus.connected) {
-      unawaited(_checkLiveness(peer));
+      unawaited(_checkLiveness(peer, fast: fast));
     }
   }
 
@@ -308,23 +320,59 @@ class AhpClient {
     ChannelKind kind = ChannelKind.other,
     SubscribeView? view,
   }) async {
+    final peer = _peer;
+    if (peer == null) throw StateError('not connected');
     final change = acquireSubscription(_subscriptions, channel);
     _subscriptions = change.counts;
-    final peer = _peer;
-    if (!change.sendToHost || peer == null) {
-      // A later observer waits for the first one's snapshot, so the channel
-      // is mirrored when this returns.
-      await _subscribing[channel]?.catchError((Object _) => null);
-      return null;
+    if (kind != ChannelKind.other || !_subscriptionKinds.containsKey(channel)) {
+      _subscriptionKinds = Map.unmodifiable({
+        ..._subscriptionKinds,
+        channel: kind,
+      });
+    }
+    if (!change.sendToHost) {
+      if (_subscribing[channel] case final inflight?) {
+        // A later observer waits for the first one's snapshot, so the channel
+        // is mirrored when this returns; if the first subscribe fails, roll
+        // back this observer's refcount too.
+        try {
+          await inflight;
+          return null;
+        } on Object {
+          _rollbackSubscription(channel);
+          rethrow;
+        }
+      }
+      final needsMirror =
+          kind != ChannelKind.other &&
+          kind != ChannelKind.root &&
+          !mirrorsOf(_state, kind).containsKey(channel);
+      if (!needsMirror) return null;
     }
     final request = _subscribeOnHost(peer, channel, kind, view);
     _subscribing[channel] = request;
     try {
       return await request;
+    } on Object {
+      _rollbackSubscription(channel);
+      rethrow;
     } finally {
       if (identical(_subscribing[channel], request)) {
         unawaited(_subscribing.remove(channel));
       }
+    }
+  }
+
+  /// Drops one observer from [channel] after a failed [subscribe] without
+  /// sending `unsubscribe` to the host.
+  void _rollbackSubscription(String channel) {
+    final change = releaseSubscription(_subscriptions, channel);
+    _subscriptions = change.counts;
+    if (change.sendToHost) {
+      _subscriptionKinds = Map.unmodifiable(
+        {..._subscriptionKinds}..remove(channel),
+      );
+      _set(removeChannel(_state, channel));
     }
   }
 
@@ -365,6 +413,9 @@ class AhpClient {
     final change = releaseSubscription(_subscriptions, channel);
     _subscriptions = change.counts;
     if (change.sendToHost) {
+      _subscriptionKinds = Map.unmodifiable(
+        {..._subscriptionKinds}..remove(channel),
+      );
       _peer?.sendNotification('unsubscribe', {'channel': channel});
       _set(removeChannel(_state, channel));
     }
@@ -392,12 +443,20 @@ class AhpClient {
 
   /// Subscribes to [session] and its default chat, and returns the chat URI
   /// (null when the session has no chat). Release both with
-  /// [closeSession].
+  /// [closeSession]. If subscribing to the default chat fails, [session] is
+  /// released before rethrowing so no subscription refcount leaks.
   Future<String?> openSession(String session, {SubscribeView? view}) async {
     await subscribe(session, kind: ChannelKind.session);
     final state = _state.sessionChannels[session]?.state;
     final chat = state == null ? null : defaultChatOf(state);
-    if (chat != null) await subscribe(chat, kind: ChannelKind.chat, view: view);
+    if (chat != null) {
+      try {
+        await subscribe(chat, kind: ChannelKind.chat, view: view);
+      } on Object {
+        release(session);
+        rethrow;
+      }
+    }
     return chat;
   }
 
@@ -925,7 +984,12 @@ class AhpClient {
     final result = await _initialize(peer, subscriptions);
     _clearPendingActions();
     final missing = unresumedChannels(_state, result.snapshots);
-    _set(applyMissingChannels(applyInitializeResult(_state, result), missing));
+    _set(
+      applyMissingChannels(
+        applyInitializeResult(_state, result, channelKinds: _subscriptionKinds),
+        missing,
+      ),
+    );
     _dropSubscriptions(missing);
   }
 
@@ -953,7 +1017,13 @@ class AhpClient {
         final subscriptions = _subscriptions.keys.toList();
         if (!_initialized) {
           final result = await _initialize(peer, subscriptions);
-          _set(applyInitializeResult(_state, result));
+          _set(
+            applyInitializeResult(
+              _state,
+              result,
+              channelKinds: _subscriptionKinds,
+            ),
+          );
         } else {
           await _resume(peer, subscriptions);
         }
@@ -1005,7 +1075,14 @@ class AhpClient {
         // their pending actions first; a replay echoes the accepted ones.
         if (result is ReconnectSnapshotResult) _clearPendingActions();
         final missing = missingAfterReconnect(_state, result);
-        _set(applyReconnectResult(_state, result, clientId: clientId));
+        _set(
+          applyReconnectResult(
+            _state,
+            result,
+            clientId: clientId,
+            channelKinds: _subscriptionKinds,
+          ),
+        );
         _dropSubscriptions(missing);
       }
     } on RpcException catch (error) {
@@ -1063,6 +1140,9 @@ class AhpClient {
     _subscriptions = Map.unmodifiable(
       {..._subscriptions}..removeWhere((key, _) => missing.contains(key)),
     );
+    _subscriptionKinds = Map.unmodifiable(
+      {..._subscriptionKinds}..removeWhere((key, _) => missing.contains(key)),
+    );
   }
 
   /// Sends a liveness `ping` every [pingInterval] on [peer] (AHP-005).
@@ -1076,20 +1156,29 @@ class AhpClient {
     _pingTimer?.cancel();
     _pingTimer = null;
     _pingInFlight = false;
+    _wakeProbeInFlight = false;
     _missedPings = 0;
   }
 
-  Future<void> _checkLiveness(Peer peer) async {
-    if (_pingInFlight || !identical(_peer, peer)) return;
-    _pingInFlight = true;
+  Future<void> _checkLiveness(Peer peer, {bool fast = false}) async {
+    if (!identical(_peer, peer)) return;
+    if (fast) {
+      if (_wakeProbeInFlight) return;
+      _wakeProbeInFlight = true;
+    } else {
+      if (_pingInFlight) return;
+      _pingInFlight = true;
+    }
     final sentAt = DateTime.now();
-    final timeout = effectivePingTimeout(
-      base: pingTimeout,
-      smoothedRtt: _smoothedRtt,
-    );
+    final watch = Stopwatch()..start();
+    final timeout = fast
+        ? effectiveWakePingTimeout(base: pingTimeout)
+        : effectivePingTimeout(base: pingTimeout, smoothedRtt: _smoothedRtt);
     try {
       await peer.sendRequest('ping', {'channel': rootChannel}).timeout(timeout);
-      if (identical(_peer, peer)) _recordPingSuccess(sentAt);
+      if (identical(_peer, peer)) {
+        _recordPingSuccess(watch.elapsed, maxSample: timeout);
+      }
     } on TimeoutException catch (error) {
       if (!identical(_peer, peer)) return;
       if (isInboundFresh(lastInbound: _lastInboundAt, since: sentAt)) {
@@ -1101,7 +1190,7 @@ class AhpClient {
         return;
       }
       _missedPings++;
-      final limit = pingMaxMisses < 1 ? 1 : pingMaxMisses;
+      final limit = fast ? 1 : (pingMaxMisses < 1 ? 1 : pingMaxMisses);
       if (_missedPings < limit) {
         _log.fine(
           'ping timed out ($_missedPings/$limit); waiting for next check',
@@ -1116,20 +1205,27 @@ class AhpClient {
     } on Object catch (error) {
       if (!identical(_peer, peer)) return;
       if (!isLivenessFailure(error)) {
-        _recordPingSuccess(sentAt);
+        _recordPingSuccess(watch.elapsed, maxSample: timeout);
         return;
       }
       _log.warning('ping failed ($error); reconnecting');
       _onDisconnect();
       unawaited(peer.close());
     } finally {
-      if (identical(_peer, peer)) _pingInFlight = false;
+      if (identical(_peer, peer)) {
+        if (fast) {
+          _wakeProbeInFlight = false;
+        } else {
+          _pingInFlight = false;
+        }
+      }
     }
   }
 
-  void _recordPingSuccess(DateTime sentAt) {
+  void _recordPingSuccess(Duration elapsed, {required Duration maxSample}) {
     _missedPings = 0;
-    final sample = DateTime.now().difference(sentAt);
+    final sample = validRttSample(elapsed, max: maxSample);
+    if (sample == null) return;
     _smoothedRtt = updateSmoothedRtt(_smoothedRtt, sample);
     final nextMs = _smoothedRtt!.inMilliseconds;
     if (shouldPublishLatencyMs(_state.latencyMs, nextMs)) {

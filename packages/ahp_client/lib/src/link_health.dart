@@ -13,6 +13,9 @@ const defaultHighLatencyThreshold = Duration(milliseconds: 500);
 /// Upper bound for adaptive liveness `ping` timeouts.
 const defaultMaxPingTimeout = Duration(seconds: 45);
 
+/// Upper bound for fast liveness `ping` probes (for example on system wake).
+const defaultWakePingTimeout = Duration(seconds: 5);
+
 /// Upper bound for adaptive write-ahead pending-action timeouts.
 const defaultMaxPendingActionTimeout = Duration(seconds: 90);
 
@@ -50,6 +53,24 @@ Duration effectivePingTimeout({
   final scaled = base + smoothedRtt * 10;
   final cap = base > max ? base : max;
   return scaled > cap ? cap : scaled;
+}
+
+/// Timeout for a fast liveness probe (for example right after system wake):
+/// never waits longer than [max], while respecting a shorter [base] (such as
+/// in tests).
+Duration effectiveWakePingTimeout({
+  required Duration base,
+  Duration max = defaultWakePingTimeout,
+}) {
+  if (base <= Duration.zero) return base;
+  return base < max ? base : max;
+}
+
+/// Filters an observed RTT [sample] so anomalous values (such as a ping that
+/// straddled host sleep) do not poison the smoothed RTT estimate.
+Duration? validRttSample(Duration sample, {required Duration max}) {
+  if (sample < Duration.zero || sample > max) return null;
+  return sample;
 }
 
 /// Adaptive timeout for write-ahead pending actions before rollback.

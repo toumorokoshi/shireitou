@@ -307,7 +307,10 @@ class HostConnection extends Notifier<HostState> {
   }
 
   /// Retries or pings now instead of waiting (`AhpClient.checkConnection`).
-  void checkConnection() => _client?.checkConnection();
+  /// When [fast] is true (for example on system wake), uses a short single-miss
+  /// liveness probe.
+  void checkConnection({bool fast = false}) =>
+      _client?.checkConnection(fast: fast);
 
   /// Closes any current socket or stalled attempt and reconnects immediately
   /// (`AhpClient.forceReconnect`).
@@ -467,13 +470,14 @@ class HostConnection extends Notifier<HostState> {
         final session = next.first;
         _warmAttempted.add(session);
         String? chat;
+        var opened = false;
         try {
           chat = await client.openSession(session);
+          opened = true;
         } on Object catch (error) {
           _log.fine('could not pre-cache pinned session $session: $error');
         } finally {
-          if (chat != null ||
-              client.state.sessionChannels.containsKey(session)) {
+          if (opened) {
             client.closeSession(session, chat);
           }
         }

@@ -140,6 +140,10 @@ class _SessionDetailViewState extends ConsumerState<SessionDetailView> {
   Object? _error;
   bool _opening = true;
 
+  /// Whether this view currently holds an active `openSession` subscription
+  /// that must be released on retry or [dispose].
+  bool _hasSubscription = false;
+
   /// Set by "Mark unread", which stops marking the session read while it
   /// stays open.
   bool _keepUnread = false;
@@ -189,6 +193,7 @@ class _SessionDetailViewState extends ConsumerState<SessionDetailView> {
         return;
       }
       setState(() {
+        _hasSubscription = true;
         _defaultChat = chat;
         _error = null;
         _opening = false;
@@ -397,7 +402,10 @@ class _SessionDetailViewState extends ConsumerState<SessionDetailView> {
     _composerFocus.dispose();
     _editQueued.dispose();
     _renameRequests.dispose();
-    if (!_opening) _connection.closeSession(widget.session, _defaultChat);
+    if (_hasSubscription) {
+      _hasSubscription = false;
+      _connection.closeSession(widget.session, _defaultChat);
+    }
     super.dispose();
   }
 
@@ -605,8 +613,13 @@ class _SessionDetailViewState extends ConsumerState<SessionDetailView> {
       next,
     ) {
       if (next == ConnectionStatus.connected &&
-          (_defaultChat == null || _error != null) &&
+          (!_hasSubscription || _defaultChat == null || _error != null) &&
           !_opening) {
+        if (_hasSubscription) {
+          _hasSubscription = false;
+          _connection.closeSession(widget.session, _defaultChat);
+          _defaultChat = null;
+        }
         setState(() {
           _error = null;
           _opening = true;

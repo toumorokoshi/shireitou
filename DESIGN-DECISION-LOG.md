@@ -1,3 +1,37 @@
+## 2026-12-20: Fix post-wake stale conversations via atomic subscription refcounting and native macOS wake probes
+
+After waking a MacBook from sleep, some conversations stayed frozen on stale
+cached state even while the host showed Connected. Two bugs interacted:
+(1) `AhpClient.subscribe` incremented `_subscriptions` before checking whether
+`_peer` was open and without rolling back on RPC failure, and never stored
+each channel's `ChannelKind`; retrying `openSession`/`subscribe` on reconnect
+then double-acquired the refcount (`sendToHost == false`) while `channelKindOf`
+fell back to `ChannelKind.other` and dropped reconnect snapshots/actions,
+permanently poisoning that conversation on its cached fallback; and (2) macOS
+`AppLifecycleListener.onResume` does not fire on `NSWorkspace.didWakeNotification`
+if the window was already focused, leaving half-open sockets waiting for two
+full ping timeouts (and pings straddling sleep could inflate wall-clock RTT
+to the 45 s cap).
+
+- **Atomic subscription refcounting & `ChannelKind` preservation (`packages/ahp_client/lib/src/client.dart`, `host_state.dart`).**
+  `subscribe()` now throws `StateError('not connected')` when `_peer == null`
+  without touching `_subscriptions`, rolls back refcounts on failed `subscribe`
+  RPCs, re-subscribes if a mirrored channel is unexpectedly missing, and
+  records `_subscriptionKinds` passed into `applyInitializeResult` and
+  `applyReconnectResult`. `openSession()` releases the session channel if
+  subscribing to its default chat fails.
+- **Widget & pre-warmer subscription hygiene (`app/lib/src/session_detail/session_detail_view.dart`, `channels.dart`, `host_connection.dart`).**
+  `SessionDetailView` and `ChannelSubscriber` track whether they currently
+  hold an active subscription before retrying or releasing on `dispose()`, and
+  `HostConnection._drainWarmQueue` only calls `closeSession` when `openSession`
+  succeeded.
+- **Native macOS wake probe & sleep-safe RTT (`app/macos/Runner/MainFlutterWindow.swift`, `app/lib/src/system_wake.dart`, `app/lib/src/app.dart`, `packages/ahp_client/lib/src/link_health.dart`).**
+  Registered `NSWorkspace.didWakeNotification` over
+  `dev.shireitou.shireitou/system_wake` so `HomeScreen` invokes
+  `checkConnections(fast: true)` on wake (`effectiveWakePingTimeout` ≤ 5 s,
+  single-miss reconnect, independent of in-flight pre-sleep pings). Liveness
+  RTT now uses a monotonic `Stopwatch` filtered by `validRttSample`.
+
 ## 2026-12-18: Pin workspace folders (projects) to the sidebar even with no active sessions
 
 Users may want to keep key projects visible in the left-hand sidebar

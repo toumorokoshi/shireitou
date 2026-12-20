@@ -92,6 +92,42 @@ void main() {
         defaultMaxHandshakeTimeout,
       );
     });
+
+    test('effectiveWakePingTimeout caps at defaultWakePingTimeout', () {
+      expect(effectiveWakePingTimeout(base: Duration.zero), Duration.zero);
+      expect(
+        effectiveWakePingTimeout(base: const Duration(seconds: 2)),
+        const Duration(seconds: 2),
+      );
+      expect(
+        effectiveWakePingTimeout(base: const Duration(seconds: 10)),
+        defaultWakePingTimeout,
+      );
+    });
+
+    test('validRttSample rejects negative and sleep-inflated samples', () {
+      expect(
+        validRttSample(
+          const Duration(milliseconds: -5),
+          max: const Duration(seconds: 10),
+        ),
+        isNull,
+      );
+      expect(
+        validRttSample(
+          const Duration(milliseconds: 250),
+          max: const Duration(seconds: 10),
+        ),
+        const Duration(milliseconds: 250),
+      );
+      expect(
+        validRttSample(
+          const Duration(minutes: 15),
+          max: const Duration(seconds: 10),
+        ),
+        isNull,
+      );
+    });
   });
 
   group('link health predicates', () {
