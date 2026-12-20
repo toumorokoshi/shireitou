@@ -852,11 +852,9 @@ void main() {
     final (sessionUri, fork, source, turn) = connection.forked.single;
     expect((sessionUri, source, turn), ('pi:/1', _chat, 't1'));
     expect(fork, startsWith('ahp-chat:/'));
-    // The fork is open, with the source's turns.
-    final chip = tester.widget<ChoiceChip>(
-      find.widgetWithText(ChoiceChip, 'Fix login (fork)'),
-    );
-    expect(chip.selected, isTrue);
+    // The fork is open in the Forks dropdown, with the source's turns.
+    expect(find.byTooltip('Forks'), findsOneWidget);
+    expect(find.text('Fix login (fork)'), findsOneWidget);
     expect(connection.subscribed, contains(fork));
     expect(find.text('Done.'), findsOneWidget);
   });
@@ -1058,10 +1056,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(connection.moved, isEmpty);
-      final chip = tester.widget<ChoiceChip>(
-        find.widgetWithText(ChoiceChip, 'Fix login (fork)'),
-      );
-      expect(chip.selected, isTrue);
+      expect(find.byTooltip('Forks'), findsOneWidget);
+      expect(find.text('Fix login (fork)'), findsOneWidget);
       expect(
         find.textContaining('does not allow detaching forked chats'),
         findsOneWidget,
@@ -1151,7 +1147,9 @@ void main() {
       return const MoveChatResult(session: detachedSession);
     };
 
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Fix login (fork)'));
+    await tester.tap(find.byTooltip('Forks'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Fix login (fork)'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Chat actions'));
     await tester.pumpAndSettle();
@@ -1188,7 +1186,9 @@ void main() {
     );
     connection.onMoveChat = (_, _) => throw StateError('not supported');
 
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Fix login (fork)'));
+    await tester.tap(find.byTooltip('Forks'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Fix login (fork)'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Chat actions'));
     await tester.pumpAndSettle();

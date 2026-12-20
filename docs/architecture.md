@@ -664,9 +664,11 @@ Dart source); `bin/generate.dart` does the file I/O. See
   from its last layout, since `flutter_math_fork`'s render objects
   cannot (AV-078); `terminal_text.dart` turns terminal output into
   plain text. `chat_switcher.dart`, `pending_messages.dart` and
-  `session_info.dart` are the chat switcher (AV-069; interactive chats as
-  chips and read-only delegate/sub-agent chats grouped into a
-  `Sub-agents` dropdown), the queued messages
+  `session_info.dart` are the chat switcher (AV-069; primary interactive
+  chats as chips, interactive forks grouped into a `Forks` dropdown sorted
+  with active and most recently updated forks first, and read-only
+  delegate/sub-agent chats grouped into a `Sub-agents` dropdown), the
+  queued messages
   panel (AV-081; clicking a message opens an inline editor, saved with
   the pure `savePendingEditAction`; "Send now" on a queued message
   dispatches the pure `sendQueuedNowActions`, which stops the running turn

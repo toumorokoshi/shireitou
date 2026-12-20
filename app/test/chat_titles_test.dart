@@ -23,6 +23,15 @@ const _chatA = ChatSummary(
   modifiedAt: '2026-10-16T00:00:00Z',
 );
 
+const _chatSide = ChatSummary(
+  resource: 'ahp-chat:/side-1',
+  title: 'Side chat',
+  status: SessionStatus.idle,
+  modifiedAt: '2026-10-16T00:00:30Z',
+  origin: ChatOriginSideChat(chat: 'ahp-chat:/1', turnId: 't1'),
+  movable: true,
+);
+
 const _chatFork = ChatSummary(
   resource: 'ahp-chat:/fork-1',
   title: 'Main (fork)',
@@ -86,7 +95,9 @@ void main() {
   });
 
   group('ChatSwitcher gestures', () {
-    testWidgets('single tap selects, double tap renames', (tester) async {
+    testWidgets('single tap selects, double tap renames a chat chip', (
+      tester,
+    ) async {
       String? selected;
       (String, String)? renamed;
 
@@ -94,7 +105,7 @@ void main() {
         MaterialApp(
           home: Scaffold(
             body: ChatSwitcher(
-              chats: const [_chatA, _chatFork],
+              chats: const [_chatA, _chatSide],
               selected: _chatA.resource,
               onSelect: (c) => selected = c,
               onRename: (c, title) => renamed = (c, title),
@@ -104,18 +115,18 @@ void main() {
       );
 
       // Single tap selects.
-      await tester.tap(find.text('Main (fork)'));
+      await tester.tap(find.text('Side chat'));
       await tester.pump(const Duration(milliseconds: 350));
-      expect(selected, _chatFork.resource);
+      expect(selected, _chatSide.resource);
       expect(renamed, isNull);
 
       // Double tap triggers rename.
-      final center = tester.getCenter(find.text('Main (fork)'));
+      final center = tester.getCenter(find.text('Side chat'));
       await tester.tapAt(center);
       await tester.pump(const Duration(milliseconds: 50));
       await tester.tapAt(center);
       await tester.pumpAndSettle();
-      expect(renamed, (_chatFork.resource, 'Main (fork)'));
+      expect(renamed, (_chatSide.resource, 'Side chat'));
     });
 
     testWidgets('right-click opens menu with Rename… and move actions', (
@@ -129,7 +140,7 @@ void main() {
         MaterialApp(
           home: Scaffold(
             body: ChatSwitcher(
-              chats: const [_chatA, _chatFork],
+              chats: const [_chatA, _chatSide],
               selected: _chatA.resource,
               onSelect: (_) {},
               onRename: (c, title) => renamed = (c, title),
@@ -140,7 +151,7 @@ void main() {
         ),
       );
 
-      await tester.tap(find.text('Main (fork)'), buttons: kSecondaryButton);
+      await tester.tap(find.text('Side chat'), buttons: kSecondaryButton);
       await tester.pumpAndSettle();
 
       expect(find.text('Rename…'), findsOneWidget);
@@ -149,16 +160,14 @@ void main() {
 
       await tester.tap(find.text('Rename…'));
       await tester.pumpAndSettle();
-      expect(renamed, (_chatFork.resource, 'Main (fork)'));
+      expect(renamed, (_chatSide.resource, 'Side chat'));
       expect(moved, isNull);
       expect(detached, isNull);
     });
   });
 
-  testWidgets('double-clicking and right-clicking a fork chip in '
-      'SessionDetailView renames it and persists to PrefsStore', (
-    tester,
-  ) async {
+  testWidgets('renaming a fork via Chat actions and right-clicking the Forks '
+      'dropdown in SessionDetailView persists to PrefsStore', (tester) async {
     tester.view.physicalSize = const Size(1400, 1000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -214,13 +223,20 @@ void main() {
     await tester.tap(find.text('Fix login').first);
     await tester.pumpAndSettle();
 
+    expect(find.text('Forks (1)'), findsOneWidget);
+
+    // Select the fork from the Forks dropdown.
+    await tester.tap(find.byTooltip('Forks'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Main (fork)'));
+    await tester.pumpAndSettle();
+
     expect(find.text('Main (fork)'), findsOneWidget);
 
-    // Double-click the fork chip to rename it.
-    final center = tester.getCenter(find.text('Main (fork)'));
-    await tester.tapAt(center);
-    await tester.pump(const Duration(milliseconds: 50));
-    await tester.tapAt(center);
+    // Rename the selected fork via Chat actions.
+    await tester.tap(find.byTooltip('Chat actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rename…'));
     await tester.pumpAndSettle();
 
     expect(find.text('Rename chat'), findsOneWidget);
@@ -234,7 +250,7 @@ void main() {
       (host: testHost.key, chat: _chatFork.resource): 'Try OAuth',
     });
 
-    // Right-click the renamed chip and rename it again.
+    // Right-click the selected fork dropdown and rename it again.
     await tester.tap(find.text('Try OAuth'), buttons: kSecondaryButton);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Rename…'));

@@ -1,6 +1,7 @@
-/// The chat switcher for sessions with several chats (AV-069): side chats,
-/// forks and subagents, in the session's catalogue order, which movable
-/// chats can change (`moveChat`, 1.0.0).
+/// The chat switcher for sessions with several chats (AV-069): main and side
+/// chats as chips in catalogue order, interactive forks in a dropdown sorted
+/// with active and most recently updated forks first, and read-only sub-agents
+/// in a dropdown. Movable chats can change order or detach (`moveChat`, 1.0.0).
 library;
 
 import 'dart:async';
@@ -50,11 +51,43 @@ IconData chatOriginIcon(ChatSummary chat) => switch (chat.origin) {
 bool isReadOnlyChat(ChatSummary chat) =>
     chat.interactivity == ChatInteractivity.readOnly;
 
-/// Interactive chats in [chats], preserving catalogue order.
+/// Whether [chat] is an interactive forked chat.
+bool isForkChat(ChatSummary chat) =>
+    !isReadOnlyChat(chat) && chat.origin is ChatOriginFork;
+
+/// Activity priority for sorting forks: 0 for needs input, 1 for in progress,
+/// 2 otherwise.
+int forkActivityRank(SessionStatus status) => status.isInputNeeded
+    ? 0
+    : status.isInProgress
+    ? 1
+    : 2;
+
+/// Primary interactive (non-fork, non-read-only) chats in [chats], preserving
+/// catalogue order.
 List<ChatSummary> interactiveChats(List<ChatSummary> chats) => [
   for (final chat in chats)
-    if (!isReadOnlyChat(chat)) chat,
+    if (!isReadOnlyChat(chat) && !isForkChat(chat)) chat,
 ];
+
+/// Interactive forked chats in [chats], sorted with active chats first
+/// (`inputNeeded`, then `inProgress`), then newest / most recently updated
+/// (`modifiedAt` descending), breaking ties by reverse catalogue order.
+List<ChatSummary> forkChats(List<ChatSummary> chats) {
+  final indexed = [
+    for (var i = 0; i < chats.length; i++)
+      if (isForkChat(chats[i])) (index: i, chat: chats[i]),
+  ];
+  indexed.sort((a, b) {
+    final byActivity = forkActivityRank(a.chat.status)
+        .compareTo(forkActivityRank(b.chat.status));
+    if (byActivity != 0) return byActivity;
+    final byModified = b.chat.modifiedAt.compareTo(a.chat.modifiedAt);
+    if (byModified != 0) return byModified;
+    return b.index.compareTo(a.index);
+  });
+  return [for (final entry in indexed) entry.chat];
+}
 
 /// Read-only delegate / subagent chats in [chats], preserving catalogue order.
 List<ChatSummary> readOnlyChats(List<ChatSummary> chats) => [
@@ -68,6 +101,20 @@ IconData chatStatusIcon(ChatSummary chat) => chat.status.isInputNeeded
     : chat.status.isInProgress
     ? Icons.more_horiz
     : chatOriginIcon(chat);
+
+/// Icon for the forks dropdown button.
+IconData forkDropdownIcon(List<ChatSummary> chats, ChatSummary? selected) {
+  if (selected != null) return chatStatusIcon(selected);
+  if (chats.any((c) => c.status.isInputNeeded)) {
+    return Icons.front_hand_outlined;
+  }
+  if (chats.any((c) => c.status.isInProgress)) return Icons.more_horiz;
+  return Icons.call_split;
+}
+
+/// Label for the forks dropdown button.
+String forkDropdownLabel(List<ChatSummary> chats, ChatSummary? selected) =>
+    selected != null ? selected.title : 'Forks (${chats.length})';
 
 /// Icon for the read-only sub-agents dropdown button.
 IconData readOnlyDropdownIcon(List<ChatSummary> chats, ChatSummary? selected) {
@@ -137,11 +184,19 @@ class ChatSwitcher extends StatelessWidget {
     final onMove = this.onMove;
     final onDetach = this.onDetach;
     final movable = current != null && (current.movable ?? false);
-    final hasActions =
+    final canMoveOrDetach =
         movable &&
         ((onMove != null && (index > 0 || index < chats.length - 1)) ||
             onDetach != null);
+    final hasActions =
+        canMoveOrDetach ||
+        (current != null && isForkChat(current) && onRename != null);
     final interactive = interactiveChats(chats);
+    final forks = forkChats(chats);
+    final selectedFork = forks.where((c) => c.resource == selected).firstOrNull;
+    final selectedForkIndex = selectedFork == null
+        ? -1
+        : chats.indexOf(selectedFork);
     final readOnly = readOnlyChats(chats);
     final selectedReadOnly = readOnly
         .where((c) => c.resource == selected)
@@ -188,12 +243,58 @@ class ChatSwitcher extends StatelessWidget {
                         );
                       },
                     ),
+                  if (forks.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: _ChatGroupDropdown(
+                        tooltip: 'Forks',
+                        icon: forkDropdownIcon(forks, selectedFork),
+                        label: forkDropdownLabel(forks, selectedFork),
+                        chats: forks,
+                        selected: selectedFork,
+                        itemLabel: (chat) => chat.title,
+                        onSelect: onSelect,
+                        onRename: selectedFork != null && onRename != null
+                            ? () => onRename(
+                                selectedFork.resource,
+                                selectedFork.title,
+                              )
+                            : null,
+                        onMoveLeft:
+                            selectedFork != null &&
+                                onMove != null &&
+                                (selectedFork.movable ?? false) &&
+                                selectedForkIndex > 0
+                            ? () => onMove(selectedFork.resource, -1)
+                            : null,
+                        onMoveRight:
+                            selectedFork != null &&
+                                onMove != null &&
+                                (selectedFork.movable ?? false) &&
+                                selectedForkIndex < chats.length - 1
+                            ? () => onMove(selectedFork.resource, 1)
+                            : null,
+                        onDetach:
+                            selectedFork != null &&
+                                onDetach != null &&
+                                (selectedFork.movable ?? false)
+                            ? () => onDetach(selectedFork.resource)
+                            : null,
+                      ),
+                    ),
                   if (readOnly.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(right: 6),
-                      child: _ReadOnlyChatsDropdown(
+                      child: _ChatGroupDropdown(
+                        tooltip: 'Sub-agents',
+                        icon: readOnlyDropdownIcon(readOnly, selectedReadOnly),
+                        label: readOnlyDropdownLabel(
+                          readOnly,
+                          selectedReadOnly,
+                        ),
                         chats: readOnly,
                         selected: selectedReadOnly,
+                        itemLabel: (chat) => '${chat.title} (read-only)',
                         onSelect: onSelect,
                       ),
                     ),
@@ -212,17 +313,17 @@ class ChatSwitcher extends StatelessWidget {
                     value: () => onRename(current.resource, current.title),
                     child: const Text('Rename…'),
                   ),
-                if (onMove != null && index > 0)
+                if (movable && onMove != null && index > 0)
                   PopupMenuItem(
                     value: () => onMove(current.resource, -1),
                     child: const Text('Move left'),
                   ),
-                if (onMove != null && index < chats.length - 1)
+                if (movable && onMove != null && index < chats.length - 1)
                   PopupMenuItem(
                     value: () => onMove(current.resource, 1),
                     child: const Text('Move right'),
                   ),
-                if (onDetach != null)
+                if (movable && onDetach != null)
                   PopupMenuItem(
                     value: () => onDetach(current.resource),
                     child: const Text('Detach to new session'),
@@ -258,6 +359,38 @@ class _ChatChip extends StatefulWidget {
   State<_ChatChip> createState() => _ChatChipState();
 }
 
+Future<void> _showChatContextMenu(
+  BuildContext context,
+  Offset position, {
+  VoidCallback? onRename,
+  VoidCallback? onMoveLeft,
+  VoidCallback? onMoveRight,
+  VoidCallback? onDetach,
+}) async {
+  final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
+  final action = await showMenu<VoidCallback>(
+    context: context,
+    position: RelativeRect.fromRect(
+      position & Size.zero,
+      Offset.zero & overlay.size,
+    ),
+    items: [
+      if (onRename != null)
+        PopupMenuItem(value: onRename, child: const Text('Rename…')),
+      if (onMoveLeft != null)
+        PopupMenuItem(value: onMoveLeft, child: const Text('Move left')),
+      if (onMoveRight != null)
+        PopupMenuItem(value: onMoveRight, child: const Text('Move right')),
+      if (onDetach != null)
+        PopupMenuItem(
+          value: onDetach,
+          child: const Text('Detach to new session'),
+        ),
+    ],
+  );
+  action?.call();
+}
+
 class _ChatChipState extends State<_ChatChip> {
   bool _doubleTapArmed = false;
   Timer? _doubleTapTimer;
@@ -285,31 +418,15 @@ class _ChatChipState extends State<_ChatChip> {
     widget.onSelect();
   }
 
-  Future<void> _showMenu(BuildContext context, Offset position) async {
-    final overlay =
-        Overlay.of(context).context.findRenderObject()! as RenderBox;
-    final action = await showMenu<VoidCallback>(
-      context: context,
-      position: RelativeRect.fromRect(
-        position & Size.zero,
-        Offset.zero & overlay.size,
-      ),
-      items: [
-        if (widget.onRename case final rename?)
-          PopupMenuItem(value: rename, child: const Text('Rename…')),
-        if (widget.onMoveLeft case final moveLeft?)
-          PopupMenuItem(value: moveLeft, child: const Text('Move left')),
-        if (widget.onMoveRight case final moveRight?)
-          PopupMenuItem(value: moveRight, child: const Text('Move right')),
-        if (widget.onDetach case final detach?)
-          PopupMenuItem(
-            value: detach,
-            child: const Text('Detach to new session'),
-          ),
-      ],
-    );
-    action?.call();
-  }
+  Future<void> _showMenu(BuildContext context, Offset position) =>
+      _showChatContextMenu(
+        context,
+        position,
+        onRename: widget.onRename,
+        onMoveLeft: widget.onMoveLeft,
+        onMoveRight: widget.onMoveRight,
+        onDetach: widget.onDetach,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -347,16 +464,32 @@ class _ChatChipState extends State<_ChatChip> {
   }
 }
 
-class _ReadOnlyChatsDropdown extends StatelessWidget {
-  const _ReadOnlyChatsDropdown({
+class _ChatGroupDropdown extends StatelessWidget {
+  const _ChatGroupDropdown({
+    required this.tooltip,
+    required this.icon,
+    required this.label,
     required this.chats,
     required this.selected,
+    required this.itemLabel,
     required this.onSelect,
+    this.onRename,
+    this.onMoveLeft,
+    this.onMoveRight,
+    this.onDetach,
   });
 
+  final String tooltip;
+  final IconData icon;
+  final String label;
   final List<ChatSummary> chats;
   final ChatSummary? selected;
+  final String Function(ChatSummary) itemLabel;
   final ValueChanged<String> onSelect;
+  final VoidCallback? onRename;
+  final VoidCallback? onMoveLeft;
+  final VoidCallback? onMoveRight;
+  final VoidCallback? onDetach;
 
   @override
   Widget build(BuildContext context) {
@@ -371,11 +504,14 @@ class _ReadOnlyChatsDropdown extends StatelessWidget {
     final fill = isSelected
         ? (chipTheme.selectedColor ?? theme.colorScheme.secondaryContainer)
         : (chipTheme.backgroundColor ?? Colors.transparent);
-    final label = readOnlyDropdownLabel(chats, selected);
-    final icon = readOnlyDropdownIcon(chats, selected);
+    final hasMenu =
+        onRename != null ||
+        onMoveLeft != null ||
+        onMoveRight != null ||
+        onDetach != null;
 
-    return PopupMenuButton<String>(
-      tooltip: 'Sub-agents',
+    final button = PopupMenuButton<String>(
+      tooltip: tooltip,
       initialValue: selected?.resource,
       onSelected: onSelect,
       constraints: const BoxConstraints(maxHeight: 360, maxWidth: 340),
@@ -395,7 +531,7 @@ class _ReadOnlyChatsDropdown extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '${chat.title} (read-only)',
+                    itemLabel(chat),
                     overflow: TextOverflow.ellipsis,
                     maxLines: 1,
                   ),
@@ -440,6 +576,24 @@ class _ReadOnlyChatsDropdown extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+
+    if (!hasMenu) return button;
+    return Semantics(
+      customSemanticsActions: {
+        const CustomSemanticsAction(label: 'Rename'): ?onRename,
+      },
+      child: GestureDetector(
+        onSecondaryTapUp: (details) => _showChatContextMenu(
+          context,
+          details.globalPosition,
+          onRename: onRename,
+          onMoveLeft: onMoveLeft,
+          onMoveRight: onMoveRight,
+          onDetach: onDetach,
+        ),
+        child: button,
       ),
     );
   }

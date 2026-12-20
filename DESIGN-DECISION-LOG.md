@@ -1,3 +1,24 @@
+## 2026-12-20: Group forked chats into a sorted `Forks` dropdown in `ChatSwitcher` (AV-069)
+
+Sessions with several forks previously rendered each fork as an individual
+`ChoiceChip` in catalogue order (oldest on the left, newest on the right),
+crowding the top bar and pushing newer forks off-screen.
+
+- **Forks dropdown with active-and-recency ordering (`app/lib/src/session_detail/chat_switcher.dart`).**
+  Added pure helpers (`isForkChat`, `forkActivityRank`, `forkChats`,
+  `forkDropdownIcon`, `forkDropdownLabel`) and generalized
+  `_ReadOnlyChatsDropdown` into a shared `_ChatGroupDropdown`. Interactive
+  forks (`ChatOriginFork`, non-read-only) now appear in a `Forks (N)` dropdown
+  beside primary interactive chips (main and side chats) and before
+  `Sub-agents (N)`. Within the dropdown, active forks (`inputNeeded`, then
+  `inProgress`) appear at the top, followed by most recently updated forks
+  (`modifiedAt` descending, breaking ties by reverse catalogue order so newly
+  created forks appear first).
+- **Actions on selected forks.** When a fork is selected, the dropdown shows
+  its title highlighted with `selectedColor`, supports right-click context
+  actions (`Rename…`, move, `Detach to new session`), and exposes `Rename…`
+  in `Chat actions` even for non-movable forks.
+
 ## 2026-12-20: Fix post-wake stale conversations via atomic subscription refcounting and native macOS wake probes
 
 After waking a MacBook from sleep, some conversations stayed frozen on stale
